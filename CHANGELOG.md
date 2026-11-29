@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added Parakeet Ultra as a downloadable local model for multilingual dictation after recording.
+
 ## 0.1.0 Preview 8
 
 - Added GigaAM-v4 RNNT for live Russian and English dictation with punctuation.

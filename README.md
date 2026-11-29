@@ -35,6 +35,8 @@ Install compatible models in fnota before using dictation or translation. Choose
 - Layout correction uses global keyboard events. You can disable the feature in fnota or revoke its permissions in **System Settings → Privacy & Security**.
 - Models can use substantial disk space and memory. Review important text after dictation, translation, or layout correction.
 
+**Parakeet Ultra** is available in builds from the current source. In **Settings → Dictation → Speech recognition**, select **Download and use**. The 671 MB model runs locally and inserts text after recording. It supports 25 European languages, including Russian and English.
+
 ## Installation and source code
 
 Download the ZIP from [Releases](https://github.com/zaza41rus/fnota/releases), unzip it, and move `fnota.app` to **Applications**. Each preview includes installation instructions and a SHA-256 checksum. The app is ad hoc signed and has no Apple notarization. Gatekeeper may block it on another Mac.
