@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import ApplicationServices
+import OSLog
 @MainActor @Observable final class AppState {
  let models:ModelStore
  var sleep = SleepController()
@@ -12,6 +13,7 @@ import ApplicationServices
  private var liveID:UUID?
  private var liveInsertedCount = 0
  private var liveInsertionBlocked = false
+ private var liveInsertionUnconfirmed = false
  private var livePendingWords:[String] = []
  private var liveInsertionTask:Task<Void,Never>?
  private var batchModelFolder:URL?
@@ -53,6 +55,10 @@ import ApplicationServices
  var startingRecording = false
  private var voiceHeld = false
  private var heldSession = false
+ private var dictationReleasedAt:TimeInterval?
+ private var liveCaptureRunning = false
+ private let dictationLog = Logger(subsystem:"local.safarilocalru.UniversalMac",category:"DictationTiming")
+ private var captureStartedAt:TimeInterval?
  private var translating = false
  var recording = false
  var processing = false
@@ -87,7 +93,11 @@ import ApplicationServices
      self.voiceHeld = down
      if down { self.heldSession = true; Task { await self.beginRecording() } }
      else if self.heldSession {
-      self.overlay.hideRecording()
+      if self.dictationReleasedAt == nil {
+       self.dictationReleasedAt = ProcessInfo.processInfo.systemUptime
+      }
+      self.overlay.finishRecording()
+      if self.startingRecording { self.stopLiveCapture() }
       if self.recording { Task { await self.toggleRecording() } }
      }
     } else if down { self.heldSession = false; Task { await self.toggleRecording() } }
@@ -127,14 +137,21 @@ import ApplicationServices
  }
  func beginRecording() async {
   guard voiceEnabled else { return }
-  if translating { translationTask?.cancel(); await translationTask?.value }
   if heldSession && !voiceHeld { return }
   guard !recording,!startingRecording,!processing else { return }
   guard models.installed else { message = "Install a dictation model in Settings → Models"; overlay.show(message); return }
   startingRecording = true
+  dictationReleasedAt = nil
+  captureStartedAt = nil
+  let requestedAt = ProcessInfo.processInfo.systemUptime
+  defer { startingRecording = false }
+  if translating { translationTask?.cancel(); await translationTask?.value }
+  guard dictationReleasedAt == nil else { return }
   let model = models.selected
   let folder = models.folder(model)
   await bridge.prepareDictationTarget(live:model.dictationMode == .live)
+  guard dictationReleasedAt == nil else { return }
+  overlay.showPreparingRecording { [weak bridge] in bridge?.dictationWindowFrame() }
   let level:@Sendable (Float)->Void = { [weak overlay] level in
    Task { @MainActor in overlay?.updateRecordingLevel(level) }
   }
@@ -148,35 +165,45 @@ import ApplicationServices
      }
     }
     let ready = live.prepare(model:model,folder:folder)
-    if heldSession && !voiceHeld { startingRecording = false; return }
     liveID = id
     liveInsertedCount = 0
     liveInsertionBlocked = false
+    liveInsertionUnconfirmed = false
     livePendingWords = []
     try await audio.start(live:live,level:level)
-    showDictationGlow()
+    liveCaptureRunning = true
+    captureDidStart(requestedAt:requestedAt,live:true)
+    if dictationReleasedAt != nil { stopLiveCapture() }
     do {
      for try await _ in ready {}
     } catch {
-     audio.stopCapture()
+     stopLiveCapture()
      throw error
     }
     liveSpeech = live
    } else {
     try await audio.start(level:level)
-    showDictationGlow()
+    captureDidStart(requestedAt:requestedAt,live:false)
     batchModelFolder = folder
    }
    recording = true; startingRecording = false
    message = liveSpeech != nil ? "Listening and inserting…" : heldSession ? "Recording · release \(voiceBinding.label) to insert text" : "Recording · press \(voiceBinding.label) to stop"
    overlay.show(message,persistent:true)
-   if heldSession && !voiceHeld { await toggleRecording() }
-  } catch { liveID = nil; startingRecording = false; overlay.hideRecording(); message = error.localizedDescription; overlay.show(message) }
+   if dictationReleasedAt != nil || (heldSession && !voiceHeld) { await toggleRecording() }
+  } catch {
+   liveID = nil
+   captureStartedAt = nil
+   overlay.hideRecording()
+   message = error.localizedDescription
+   overlay.show(message)
+  }
  }
  func toggleRecording() async {
   guard !processing else { return }
   if recording {
-   overlay.hideRecording()
+   overlay.finishRecording()
+   let stoppedAt = dictationReleasedAt ?? ProcessInfo.processInfo.systemUptime
+   defer { dictationLog.info("Stop to final result: \(Int((ProcessInfo.processInfo.systemUptime - stoppedAt) * 1000), privacy: .public) ms") }
    if let live = liveSpeech {
     await finishLiveDictation(live)
     return
@@ -201,9 +228,18 @@ import ApplicationServices
   } else { heldSession = false; await beginRecording() }
  }
 
- private func showDictationGlow() {
-  guard !heldSession || voiceHeld else { return }
+ private func captureDidStart(requestedAt:TimeInterval,live:Bool) {
+  let now = ProcessInfo.processInfo.systemUptime
+  captureStartedAt = now
+  dictationLog.info("Request to capture start (live: \(live, privacy: .public)): \(Int((now - requestedAt) * 1000), privacy: .public) ms")
+  guard dictationReleasedAt == nil, !heldSession || voiceHeld else { return }
   overlay.showRecording { [weak bridge] in bridge?.dictationWindowFrame() }
+ }
+
+ private func stopLiveCapture() {
+  guard liveCaptureRunning else { return }
+  audio.stopCapture()
+  liveCaptureRunning = false
  }
 
  private func queueLiveWords(_ words:[String]) {
@@ -212,14 +248,20 @@ import ApplicationServices
   guard liveInsertionTask == nil else { return }
   liveInsertionTask = Task {
    defer { liveInsertionTask = nil }
-   while !liveInsertionBlocked,liveInsertedCount < livePendingWords.count {
+   while !liveInsertionBlocked,livePendingWords.count > liveInsertedCount {
     let words = livePendingWords
     let text = words.dropFirst(liveInsertedCount).joined(separator:" ")
-    if await bridge.insertLiveDictation(text,continuation:liveInsertedCount > 0) {
+    switch await bridge.insertLiveDictation(text,continuation:liveInsertedCount > 0) {
+    case .inserted:
+     if liveInsertedCount == 0,let captureStartedAt {
+      dictationLog.info("Capture start to first live insertion: \(Int((ProcessInfo.processInfo.systemUptime - captureStartedAt) * 1000), privacy: .public) ms")
+     }
      liveInsertedCount = words.count
-    } else {
+    case .deferred:
      liveInsertionBlocked = true
-     if recording { overlay.show("Live insertion unavailable in this field",persistent:true) }
+    case .unconfirmed:
+     liveInsertionBlocked = true
+     liveInsertionUnconfirmed = true
     }
    }
   }
@@ -229,7 +271,7 @@ import ApplicationServices
   recording = false
   processing = true
   liveID = nil
-  audio.stopCapture()
+  stopLiveCapture()
   overlay.show("Finishing dictation…",persistent:true)
   let words = await live.finish()
   queueLiveWords(words)
@@ -237,12 +279,14 @@ import ApplicationServices
   let text = words.joined(separator:" ")
   if !text.isEmpty { result += (result.isEmpty || result.last?.isWhitespace == true ? "" : " ") + text }
   let remaining = words.dropFirst(liveInsertedCount).joined(separator:" ")
+  var pastedRemaining = false
   if !text.isEmpty {
    NSPasteboard.general.clearContents()
-   let clipboard = remaining.isEmpty ? text : (liveInsertedCount > 0 ? " " : "") + remaining
+   let clipboard = remaining.isEmpty ? text : liveInsertedCount > 0 ? " " + remaining : bridge.dictationText(remaining)
    NSPasteboard.general.setString(clipboard,forType:.string)
+   if !remaining.isEmpty,!liveInsertionUnconfirmed { pastedRemaining = bridge.insert(clipboard,pasteFallback:true) }
   }
-  message = text.isEmpty ? "No speech detected" : remaining.isEmpty ? "Text inserted and copied" : "Remaining dictation copied. Paste with ⌘V."
+  message = text.isEmpty ? "No speech detected" : remaining.isEmpty || pastedRemaining ? "Text inserted and copied" : "Remaining dictation copied. Paste with ⌘V."
   liveSpeech = nil
   processing = false
   overlay.show(message)
