@@ -318,3 +318,16 @@
 "Until turned off" = "До выключения";
 "Awake options" = "Параметры сна";
 "Hold Fn" = "Удерживать Fn";
+"Keep awake" = "Не давать Mac уснуть";
+"Keyboard shortcuts" = "Сочетания клавиш";
+"Press shortcut…" = "Нажмите сочетание…";
+"Reset" = "Сбросить";
+"Use Control, Option, or Command with another key." = "Нажмите Control, Option или Command вместе с другой клавишей.";
+"This shortcut is already in use." = "Это сочетание уже используется.";
+"Toggle shortcut" = "Сочетание для вкл. и выкл.";
+"Show feature details" = "Показать функции";
+"Hide feature details" = "Скрыть функции";
+"Translate page" = "Перевести страницу";
+"Automatic layout switching" = "Автосмена раскладки";
+"Auto-switch layout" = "Автосмена раскладки";
+"After Space · Esc to undo" = "После пробела · Esc для отмены";

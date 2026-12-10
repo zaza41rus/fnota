@@ -5,32 +5,23 @@ struct AppMenu:View {
  @Bindable var state:AppState
  @Environment(\.openSettings) private var openSettings
  @State private var choosingAwakeOptions = false
- @State private var minutes = 30
- @State private var panelHeight:CGFloat = 240
- private let panelWidth:CGFloat = 340
+ @AppStorage("menuShowsFeatureDetails") private var showingDetails = true
+ @State private var editingShortcut:ConfigurableShortcut?
+ @State private var panelHeight:CGFloat = 175
+ private let panelWidth:CGFloat = 260
 
  var body:some View {
   VStack(spacing:0) {
    awakeRow
-   HStack {
-    Text("Automatically switch keyboard layouts")
-    Spacer()
-    Toggle("Automatically switch keyboard layouts",isOn:$state.autoSwitchKeyboardLayout)
-     .labelsHidden().toggleStyle(.switch).fixedSize()
-   }
-   .frame(minHeight:42)
-   .help("Corrects a recognized word after Space. Press Esc immediately to undo.")
-   Divider().padding(.vertical,4)
-   feature(voice:true)
-   feature(voice:false)
-   Divider().padding(.vertical,4)
+   if showingDetails { featureDetails }
+   detailsDivider
    menuAction("Settings…",hint:"⌘,") { showWindow(permissionsMissing ? "permissions" : "speech") }
     .keyboardShortcut(",",modifiers:.command)
    menuAction("Quit",hint:"⌘Q") { NSApp.terminate(nil) }
     .keyboardShortcut("q",modifiers:.command)
   }
-  .padding(.horizontal,16).padding(.vertical,8).frame(width:panelWidth)
-  .font(.system(size:14)).controlSize(.regular)
+  .padding(.horizontal,12).padding(.top,10).padding(.bottom,6).frame(width:panelWidth)
+  .font(.system(size:NSFont.systemFontSize,weight:.regular)).controlSize(.regular)
   .fixedSize(horizontal:false,vertical:true)
   .onGeometryChange(for:CGFloat.self,of: { $0.size.height }) { panelHeight = $0 }
   .background(StatusPanelMarker(preferredHeight:panelHeight,preferredWidth:panelWidth).frame(width:0,height:0))
@@ -38,13 +29,18 @@ struct AppMenu:View {
  }
 
  private var awakeRow:some View {
-  HStack(spacing:8) {
-   Text("Keep macOS awake")
-   Spacer(minLength:0)
+  VStack(alignment:.leading,spacing:0) {
+   HStack(alignment:.center,spacing:8) {
+    Text("Keep awake")
+    Spacer(minLength:0)
+    ShortcutSettingsRow(state:state,action:.awake,inlineSelection:$editingShortcut)
+     .font(.system(size:NSFont.smallSystemFontSize))
+    Toggle("Keep awake",isOn:Binding(get:{state.sleep.enabled},set:state.setAwake))
+     .labelsHidden().toggleStyle(.switch).fixedSize()
+     .disabled(!state.sleep.closedLid.installed)
+   }.frame(minHeight:32)
    if state.sleep.enabled {
     Button {
-     minutes = state.sleep.durationStep >= 121 ? 30 : max(1,Int(state.sleep.durationStep))
-     state.sleep.refreshRunningApplications()
      choosingAwakeOptions = true
     } label: {
      HStack(spacing:4) {
@@ -53,21 +49,89 @@ struct AppMenu:View {
       }
       Text(state.sleep.durationStep >= 121 ? L("Until turned off") : state.sleep.countdownLabel)
        .monospacedDigit()
-      Image(systemName:"chevron.down").font(.caption2).accessibilityHidden(true)
-     }.font(.caption).lineLimit(1)
+      Image(systemName:"chevron.up.chevron.down").font(.system(size:9)).accessibilityHidden(true)
+     }.font(.system(size:NSFont.smallSystemFontSize)).foregroundStyle(.secondary).lineLimit(1)
     }
+    .buttonStyle(.plain)
     .accessibilityLabel(Text("Awake options"))
-    .popover(isPresented:$choosingAwakeOptions) { awakeOptions }
+    .accessibilityValue(Text(state.sleep.durationStep >= 121 ? L("Until turned off") : state.sleep.countdownLabel))
+    .popover(isPresented:$choosingAwakeOptions) {
+     VStack(alignment:.leading,spacing:12) {
+      AwakeControls(state:state) { choosingAwakeOptions = false }
+     }.padding(14).frame(width:275)
+    }
    }
-   Toggle("Keep macOS awake",isOn:Binding(get:{state.sleep.enabled},set:setAwake))
-    .labelsHidden().toggleStyle(.switch).fixedSize()
   }
-  .frame(minHeight:42)
-  .disabled(!state.sleep.closedLid.installed)
  }
 
- private var awakeOptions:some View {
-  VStack(alignment:.leading,spacing:12) {
+ private var detailsDivider:some View {
+  Button {
+   editingShortcut = nil
+   showingDetails.toggle()
+  } label: {
+   HStack(spacing:8) {
+    Rectangle().fill(Color(nsColor:.separatorColor)).frame(height:1)
+    Image(systemName:showingDetails ? "chevron.up" : "chevron.down")
+     .font(.system(size:14,weight:.medium)).foregroundStyle(.secondary)
+     .accessibilityHidden(true)
+    Rectangle().fill(Color(nsColor:.separatorColor)).frame(height:1)
+   }.frame(minHeight:30).contentShape(Rectangle())
+  }
+  .buttonStyle(.plain)
+  .accessibilityLabel(Text(showingDetails ? "Hide feature details" : "Show feature details"))
+ }
+
+ private var featureDetails:some View {
+  VStack(alignment:.leading,spacing:0) {
+   featureHint("Dictation",hint:Text("Hold Fn"))
+   featureHint("Translate page",hint:Text(verbatim:"Fn × 2"))
+   HStack {
+    Text("Auto-switch layout").foregroundStyle(.secondary)
+    Spacer()
+    ShortcutSettingsRow(state:state,action:.keyboardLayout,inlineSelection:$editingShortcut)
+   }.frame(minHeight:28)
+  }
+  .padding(.top,12).padding(.bottom,8)
+ }
+
+ private func featureHint(_ title:LocalizedStringKey,hint:Text)->some View {
+  HStack {
+   Text(title)
+   Spacer()
+   hint.lineLimit(1)
+  }.frame(minHeight:28).foregroundStyle(.secondary)
+ }
+
+ private var permissionsMissing:Bool {
+  state.permissions.issues.contains { $0.id == "microphone" || $0.id == "accessibility" }
+   || !state.sleep.closedLid.installed
+ }
+
+ private func showWindow(_ page:String) {
+  state.settingsPage = page
+  _ = SelectionBridge.dismissStatusPanels(NSApp.windows,keyWindow:NSApp.keyWindow)
+  NSApp.activate(ignoringOtherApps:true)
+  openSettings()
+ }
+
+ private func menuAction(_ title:LocalizedStringKey,hint:String,action:@escaping () -> Void) -> some View {
+  Button(action:action) {
+   HStack {
+    Text(title)
+    Spacer()
+    Text(hint).font(.system(size:NSFont.smallSystemFontSize)).foregroundStyle(.secondary).accessibilityHidden(true)
+   }.frame(maxWidth:.infinity,minHeight:24,alignment:.leading).contentShape(Rectangle())
+  }.buttonStyle(MenuRowButtonStyle())
+ }
+
+}
+
+private struct AwakeControls:View {
+ @Bindable var state:AppState
+ var onApply:() -> Void = {}
+ @State private var minutes = 30
+ var body:some View {
+  Group {
    Picker("Application",selection:Binding(get:{state.sleep.applicationID},set:{ id in
     if id.isEmpty { state.sleep.clearApplication() }
     else if let application = state.sleep.runningApplications.first(where:{ $0.id == id }) {
@@ -90,60 +154,42 @@ struct AppMenu:View {
     }
    }
    HStack {
-    Button("Unlimited") { state.sleep.setDuration(121);choosingAwakeOptions = false }
+    Button("Unlimited") { state.sleep.setDuration(121);onApply() }
     Spacer()
-    Button("Start timer") { state.sleep.setDuration(Double(min(120,max(1,minutes))));choosingAwakeOptions = false }
+    Button("Start timer") { state.sleep.setDuration(Double(min(120,max(1,minutes))));onApply() }
      .buttonStyle(.borderedProminent)
    }
-  }.padding(14).frame(width:275)
- }
-
- private func setAwake(_ enabled:Bool) {
-  if enabled { state.sleep.clearApplication();state.sleep.setDuration(121) }
-  else { state.sleep.stop() }
- }
-
- private var permissionsMissing:Bool {
-  state.permissions.issues.contains { $0.id == "microphone" || $0.id == "accessibility" }
-   || !state.sleep.closedLid.installed
- }
-
- private func showWindow(_ page:String) {
-  state.settingsPage = page
-  _ = SelectionBridge.dismissStatusPanels(NSApp.windows,keyWindow:NSApp.keyWindow)
-  NSApp.activate(ignoringOtherApps:true)
-  openSettings()
- }
-
- private func menuAction(_ title:LocalizedStringKey,hint:String,action:@escaping () -> Void) -> some View {
-  Button(action:action) {
-   HStack {
-    Text(title)
-    Spacer()
-    Text(hint).foregroundStyle(.secondary).accessibilityHidden(true)
-   }.frame(maxWidth:.infinity,minHeight:30,alignment:.leading).contentShape(Rectangle())
-  }.buttonStyle(MenuRowButtonStyle())
- }
-
- private func feature(voice:Bool) -> some View {
-  let hasModel = voice ? state.voiceEnabled : state.translationEnabled
-  let relevantIssue = state.permissions.issues.first { issue in
-   if issue.id == "accessibility" { return true }
-   if voice { return issue.id == "microphone" }
-   return issue.id == NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+  }.onAppear {
+   state.sleep.refreshRunningApplications()
+   minutes = state.sleep.durationStep >= 121 ? 30 : max(1,Int(state.sleep.durationStep))
   }
-  return HStack {
-   Text(voice ? "Dictation" : "Browser translation")
-   Spacer()
-   if let relevantIssue {
-    Button(relevantIssue.id == "microphone" ? "Allow microphone" : "Permissions") { showWindow("permissions") }
-     .controlSize(.small)
-   } else if !hasModel {
-    Button("Models") { showWindow(voice ? "speech" : "translation") }
-     .controlSize(.small)
-   } else {
-    Text(voice ? "Hold Fn" : "Fn × 2").foregroundStyle(.secondary)
-   }
-  }.frame(minHeight:34)
+ }
+
+}
+
+struct KeepAwakeSettingsView:View {
+ @Bindable var state:AppState
+ var body:some View {
+  Form {
+   Section {
+    Toggle("Keep awake",isOn:Binding(get:{state.sleep.enabled},set:state.setAwake))
+     .toggleStyle(.switch).disabled(!state.sleep.closedLid.installed)
+    if state.sleep.enabled { AwakeControls(state:state) }
+    ShortcutSettingsRow(state:state,action:.awake)
+   } header: { Text("Keep awake") }
+   Section {
+    HStack(alignment:.top,spacing:12) {
+     Image(systemName:state.sleep.closedLid.installed ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(state.sleep.closedLid.installed ? .green : .orange)
+     VStack(alignment:.leading,spacing:4) {
+      Text("Keep macOS awake")
+      Text("The system helper enables working with the lid closed. Administrator approval is needed once.").font(.callout).foregroundStyle(.secondary)
+     }.frame(maxWidth:.infinity,alignment:.leading)
+     if state.sleep.closedLid.installed { Text("Installed").foregroundStyle(.secondary) }
+     else { Button("Install helper") { state.sleep.closedLid.setEnabled(true,awake:state.sleep.enabled) }.disabled(state.sleep.closedLid.installing) }
+    }
+    if state.sleep.closedLid.installed { Button("Remove closed-lid helper…",role:.destructive) { state.sleep.stop();state.sleep.closedLid.uninstall() }.disabled(state.sleep.closedLid.installing) }
+    if !state.sleep.closedLid.message.isEmpty { Text(state.sleep.closedLid.message).font(.callout).foregroundStyle(.secondary) }
+   } header: { Text("System helper") }
+  }.formStyle(.grouped)
  }
 }

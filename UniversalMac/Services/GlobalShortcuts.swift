@@ -2,6 +2,7 @@ import AppKit
 import Carbon
 @MainActor final class GlobalShortcuts {
  private var refs:[EventHotKeyRef] = []
+ private var configurableRefs:[ConfigurableShortcut:(ref:EventHotKeyRef,id:UInt32)] = [:]
  private var handler:EventHandlerRef?
  private var fnTap:CFMachPort?
  private var fnSource:CFRunLoopSource?
@@ -12,7 +13,7 @@ import Carbon
  private var translationUsesFn = false
  private var pressed:Set<UInt32> = []
  var onAction:((UInt32,Bool)->Void)?
- func register(voice:ShortcutBinding,translation:ShortcutBinding,voiceEnabled:Bool=true,translationEnabled:Bool=true) -> [String] {
+ func register(voice:ShortcutBinding,translation:ShortcutBinding,voiceEnabled:Bool=true,translationEnabled:Bool=true,custom:[ConfigurableShortcut:ShortcutBinding]=[:]) -> [String] {
   unregister()
   var specs = [EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed)),EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyReleased))]
   InstallEventHandler(GetApplicationEventTarget(),{ _,event,context in
@@ -29,6 +30,10 @@ import Carbon
    var ref:EventHotKeyRef?
    let status = RegisterEventHotKey(binding.keyCode,binding.modifiers,EventHotKeyID(signature:0x554d4143,id:id),GetApplicationEventTarget(),0,&ref)
    if status == noErr,let ref { refs.append(ref) } else { errors.append("\(binding.label) is used by another application (\(status))") }
+  }
+  for action in ConfigurableShortcut.allCases {
+   let binding = custom[action] ?? action.defaultBinding
+   if !register(binding,for:action) { errors.append("\(binding.label) is used by another application") }
   }
   if (voice.isFn && voiceEnabled) || (translation.isFn && translationEnabled) {
    voiceUsesFn = voice.isFn && voiceEnabled; translationUsesFn = translation.isFn && translationEnabled
@@ -50,6 +55,22 @@ import Carbon
    } else { errors.append("Allow Accessibility for Fn. Shortcuts will reconnect automatically.") }
   }
   return errors
+ }
+ func register(_ binding:ShortcutBinding,for action:ConfigurableShortcut)->Bool {
+  let current = configurableRefs[action]
+  let id = current?.id == action.rawValue ? action.rawValue+2 : action.rawValue
+  var ref:EventHotKeyRef?
+  guard RegisterEventHotKey(binding.keyCode,binding.modifiers,EventHotKeyID(signature:0x554d4143,id:id),GetApplicationEventTarget(),0,&ref) == noErr,
+        let ref else { return false }
+  if let current {
+   UnregisterEventHotKey(current.ref)
+   pressed.remove(current.id)
+  }
+  configurableRefs[action] = (ref,id)
+  return true
+ }
+ func configurableAction(for id:UInt32)->ConfigurableShortcut? {
+  configurableRefs.first { $0.value.id == id }?.key
  }
  private func receive(_ id:UInt32,down:Bool) {
   if down { guard pressed.insert(id).inserted else { return } }
@@ -81,6 +102,7 @@ import Carbon
   holdTask?.cancel();holdTask=nil;fnDown=false;deliver(fnGesture.reset())
   for id in pressed { onAction?(id,false) }; pressed.removeAll()
   for ref in refs { UnregisterEventHotKey(ref) }; refs.removeAll()
+  for item in configurableRefs.values { UnregisterEventHotKey(item.ref) };configurableRefs.removeAll()
   if let handler { RemoveEventHandler(handler); self.handler = nil }
   if let fnSource { CFRunLoopRemoveSource(CFRunLoopGetMain(),fnSource,.commonModes) }; fnSource = nil
   if let fnTap { CFMachPortInvalidate(fnTap) }; fnTap = nil

@@ -186,3 +186,16 @@
 "Until turned off" = "Until turned off";
 "Awake options" = "Awake options";
 "Hold Fn" = "Hold Fn";
+"Keep awake" = "Keep awake";
+"Keyboard shortcuts" = "Keyboard shortcuts";
+"Press shortcut…" = "Press shortcut…";
+"Reset" = "Reset";
+"Use Control, Option, or Command with another key." = "Use Control, Option, or Command with another key.";
+"This shortcut is already in use." = "This shortcut is already in use.";
+"Toggle shortcut" = "Toggle shortcut";
+"Show feature details" = "Show feature details";
+"Hide feature details" = "Hide feature details";
+"Translate page" = "Translate page";
+"Automatic layout switching" = "Automatic layout switching";
+"Auto-switch layout" = "Auto-switch layout";
+"After Space · Esc to undo" = "After Space · Esc to undo";

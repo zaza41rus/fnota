@@ -318,3 +318,16 @@
 "Until turned off" = "Hasta desactivar";
 "Awake options" = "Opciones de reposo";
 "Hold Fn" = "Mantén Fn";
+"Keep awake" = "Mantener despierto";
+"Keyboard shortcuts" = "Funciones rápidas de teclado";
+"Press shortcut…" = "Pulsa las teclas…";
+"Reset" = "Restablecer";
+"Use Control, Option, or Command with another key." = "Usa Control, Opción o Comando con otra tecla.";
+"This shortcut is already in use." = "Esta función rápida ya está en uso.";
+"Toggle shortcut" = "Atajo para activar o desactivar";
+"Show feature details" = "Mostrar funciones";
+"Hide feature details" = "Ocultar funciones";
+"Translate page" = "Traducir página";
+"Automatic layout switching" = "Cambio automático de teclado";
+"Auto-switch layout" = "Cambiar distribución";
+"After Space · Esc to undo" = "Tras Espacio · Esc para deshacer";

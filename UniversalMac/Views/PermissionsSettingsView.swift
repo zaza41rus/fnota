@@ -36,19 +36,6 @@ struct PermissionsSettingsView:View {
     Button("Open Automation settings") { open("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") }
    } header: { Text("Browser translation") }
    Section {
-    HStack(alignment:.top,spacing:12) {
-     Image(systemName:state.sleep.closedLid.installed ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(state.sleep.closedLid.installed ? .green : .orange)
-     VStack(alignment:.leading,spacing:4) {
-      Text("Keep macOS awake")
-      Text("The system helper enables working with the lid closed. Administrator approval is needed once.").font(.callout).foregroundStyle(.secondary)
-     }.frame(maxWidth:.infinity,alignment:.leading)
-     if state.sleep.closedLid.installed { Text("Installed").foregroundStyle(.secondary) }
-     else { Button("Install helper") { state.sleep.closedLid.setEnabled(true,awake:state.sleep.enabled) }.disabled(state.sleep.closedLid.installing) }
-    }
-    if state.sleep.closedLid.installed { Button("Remove closed-lid helper…",role:.destructive) { state.sleep.stop();state.sleep.closedLid.uninstall() }.disabled(state.sleep.closedLid.installing) }
-    if !state.sleep.closedLid.message.isEmpty { Text(state.sleep.closedLid.message).font(.callout).foregroundStyle(.secondary) }
-   } header: { Text("System helper") }
-   Section {
     HStack {
      Button("Refresh status") { refresh() }.disabled(state.permissions.busy)
      Spacer()

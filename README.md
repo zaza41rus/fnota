@@ -24,9 +24,22 @@ You can also find these instructions in **Settings → About fnota** in the curr
 | --- | --- | --- |
 | Dictation | Hold **fn** to dictate. Most models insert the full transcript on release. GigaAM-v4 RNNT offers live Russian and English dictation with punctuation. T-one offers live Russian dictation. The wave is dim and monochrome while the microphone starts, gains color when recording begins, and fades when you release **fn**. | Microphone and Accessibility |
 | Browser translation | Double-press **fn** in Safari or Chrome to translate a selection or the page. Repeat to restore the original. PDF and text in images are unsupported. | Accessibility, browser Automation, and Allow JavaScript from Apple Events |
-| Keep Awake | Turn it on from the menu bar. While it’s on, click the duration to set a timer or choose an application. A pink dot next to **fn** shows that it is active. The closed-lid mode temporarily prevents normal sleep. | Administrator approval for the closed-lid helper |
+| Keep Awake | Turn it on from the menu bar. While it’s on, click the duration to set a timer or choose an application. The **fn** icon takes the macOS accent color while the mode is active. The closed-lid mode temporarily prevents normal sleep. | Administrator approval for the closed-lid helper |
 
-Install compatible models in fnota before using dictation or translation. Choose **Download and use** in **Settings → Dictation → Speech recognition**. fnota uses the insertion mode shown on the active model. GigaAM-v4 CTC supports Russian and English with punctuation and inserts after recording. Live models can insert while you speak in compatible fields, including supported fields in Chrome and Safari. In editors such as Codex and Muse, fnota can insert the transcript automatically when you release **fn**. Keep the original window active. If insertion is blocked or a live browser paste can’t be verified, the unconfirmed or remaining text is available in the clipboard. Turn off Keep Awake and check that the Mac has gone to sleep before carrying it. If you installed the helper, remove it from **Settings → About fnota → Remove closed-lid helper** before uninstalling fnota. [How the helper works](UniversalMac/docs/CLOSED_LID.md)
+Install compatible models in fnota before using dictation or translation. Choose **Download and use** in **Settings → Dictation → Speech recognition**. fnota uses the insertion mode shown on the active model. GigaAM-v4 CTC supports Russian and English with punctuation and inserts after recording. Live models can insert while you speak in compatible fields, including supported fields in Chrome and Safari. In editors such as Codex and Muse, fnota can insert the transcript automatically when you release **fn**. Keep the original window active. If insertion is blocked or a live browser paste can’t be verified, the unconfirmed or remaining text is available in the clipboard. Turn off Keep Awake and check that the Mac has gone to sleep before carrying it. If you installed the helper, remove it from **Settings → Keep awake → Remove closed-lid helper** before uninstalling fnota. [How the helper works](UniversalMac/docs/CLOSED_LID.md)
+
+## Menu bar and keyboard shortcuts
+
+Click the chevron divider to show or hide the three shortcut hints. fnota remembers that choice. The hints are expanded the first time you open the menu.
+
+| Action | Default |
+| --- | --- |
+| Keep Awake on or off | Control + Option + Command + K |
+| Automatic keyboard layout switching on or off | Control + Option + Command + L |
+| Dictation | Hold Fn |
+| Browser translation | Press Fn twice |
+
+Click the shortcut displayed beside **Keep awake** or **Auto-switch layout** to change it in the menu. Press **Esc** to cancel. You can also change or reset either shortcut on its own Settings page. The **Keep awake** page brings together the timer, application selection, and the closed-lid helper.
 
 ## Privacy and limitations
 

@@ -65,6 +65,9 @@ import OSLog
  var result = ""
  var message = "Ready"
  var shortcutErrors:[String] = []
+ private(set) var customShortcuts = Dictionary(uniqueKeysWithValues:ConfigurableShortcut.allCases.map {
+  ($0,ShortcutBinding.load($0.preferenceKey,default:$0.defaultBinding))
+ })
  var loginEnabled = false
  var loginNeedsApproval = false
  private var lastAXTrusted = AXIsProcessTrusted()
@@ -103,6 +106,13 @@ import OSLog
     } else if down { self.heldSession = false; Task { await self.toggleRecording() } }
    }
    if id == 2,down,self.translationEnabled { self.translateContext() }
+   if down {
+    switch self.shortcuts.configurableAction(for:id) {
+    case .awake: self.setAwake(!self.sleep.enabled)
+    case .keyboardLayout: self.autoSwitchKeyboardLayout.toggle()
+    case nil: break
+    }
+   }
   }
   reconnectShortcuts()
   refreshSystemState()
@@ -119,6 +129,20 @@ import OSLog
    }
   }
  }
+ func setAwake(_ enabled:Bool) {
+  guard sleep.closedLid.installed else { return }
+  if enabled { sleep.clearApplication();sleep.setDuration(121) }
+  else { sleep.stop() }
+ }
+
+ func setShortcut(_ binding:ShortcutBinding,for action:ConfigurableShortcut)->Bool {
+  if let current = customShortcuts[action],current.keyCode == binding.keyCode,current.modifiers == binding.modifiers { return true }
+  guard shortcuts.register(binding,for:action) else { return false }
+  customShortcuts[action] = binding
+  binding.save(action.preferenceKey)
+  return true
+ }
+
  func refreshSystemState() {
   refreshKeyboardLayoutSwitcher()
   permissions.refresh(voice:voiceEnabled,translation:translationEnabled)
@@ -133,7 +157,7 @@ import OSLog
  func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
  func reconnectShortcuts() {
   lastAvailability=(voiceEnabled,translationEnabled)
-  shortcutErrors=shortcuts.register(voice:voiceBinding,translation:translationBinding,voiceEnabled:voiceEnabled,translationEnabled:translationEnabled)
+  shortcutErrors=shortcuts.register(voice:voiceBinding,translation:translationBinding,voiceEnabled:voiceEnabled,translationEnabled:translationEnabled,custom:customShortcuts)
  }
  func beginRecording() async {
   guard voiceEnabled else { return }
