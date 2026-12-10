@@ -1,8 +1,11 @@
 import AppKit
 import ApplicationServices
+import Carbon
+import OSLog
 @MainActor final class SelectionBridge {
  private var previousApplication:NSRunningApplication?
  private var activationObserver:NSObjectProtocol?
+ private let pasteLog = Logger(subsystem:"local.safarilocalru.UniversalMac",category:"DictationPaste")
  init() {
   if let app=NSWorkspace.shared.frontmostApplication,app.bundleIdentifier != Bundle.main.bundleIdentifier { previousApplication=app }
   activationObserver=NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main) { [weak self] note in
@@ -59,7 +62,11 @@ import ApplicationServices
   }
   return nil
  }
- private func failed(_ reason:String)->Bool { failureReason=reason;NSLog("UMInsertion blocked: %@",reason);return false }
+ private func failed(_ reason:String)->Bool {
+  failureReason=reason
+  pasteLog.notice("Paste blocked: \(reason, privacy: .public)")
+  return false
+ }
  private var capturedWindowNumber:Int?
  private var secureTarget = false
  private var liveTarget = false
@@ -127,6 +134,7 @@ import ApplicationServices
   guard let target,let pid else { return failed(failureReason.isEmpty ? "No saved input field" : failureReason) }
   guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return failed("The active application changed") }
   guard let focused=focusedElement(pid),sameLogicalField(focused,target,pid) else { return failed("Focus moved to another field") }
+  guard elementString(focused,kAXSubroleAttribute) != kAXSecureTextFieldSubrole else { return failed("Secure field") }
   if !requireContent { return true }
   if let capturedText,attributeText(kAXValueAttribute) != capturedText { return false }
   if let selectionValue {
@@ -155,10 +163,7 @@ import ApplicationServices
   down?.flags=flags;up?.flags=flags
   if let pid {
    let bundle=NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? ""
-   if foreground {
-    down?.post(tap:.cghidEventTap)
-    up?.post(tap:.cghidEventTap)
-   } else if ["com.google.Chrome","com.apple.Safari"].contains(bundle) { down?.postToPid(pid);up?.postToPid(pid) }
+   if !foreground && ["com.google.Chrome","com.apple.Safari"].contains(bundle) { down?.postToPid(pid);up?.postToPid(pid) }
    else {
     if flags.contains(.maskCommand) { let command=CGEvent(keyboardEventSource:source,virtualKey:55,keyDown:true);command?.flags = .maskCommand;command?.post(tap:.cghidEventTap) }
     down?.post(tap:.cghidEventTap);up?.post(tap:.cghidEventTap)
@@ -166,9 +171,9 @@ import ApplicationServices
    }
   }
  }
- private func pasteByMenu(_ appPID:pid_t)->Bool {
+ private func pasteMenuItem(_ appPID:pid_t)->AXUIElement? {
   var bar:CFTypeRef?
-  guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(appPID),kAXMenuBarAttribute as CFString,&bar) == .success,let bar,CFGetTypeID(bar)==AXUIElementGetTypeID() else { return false }
+  guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(appPID),kAXMenuBarAttribute as CFString,&bar) == .success,let bar,CFGetTypeID(bar)==AXUIElementGetTypeID() else { return nil }
   func search(_ element:AXUIElement,_ depth:Int)->AXUIElement? {
    guard depth<5 else { return nil }
    if elementString(element,kAXMenuItemCmdCharAttribute)?.lowercased()=="v" {
@@ -183,26 +188,68 @@ import ApplicationServices
    }
    return nil
   }
-  guard let item=search(bar as! AXUIElement,0) else { return false }
-  return AXUIElementPerformAction(item,kAXPressAction as CFString) == .success
+  return search(bar as! AXUIElement,0)
+ }
+ private func canPasteInSavedWindow(_ appPID:pid_t,text:String)->Bool {
+  guard !secureTarget,!IsSecureEventInputEnabled(),NSWorkspace.shared.frontmostApplication?.processIdentifier==appPID else {
+   return failed("Application changed or field is secure")
+  }
+  if let capturedWindowNumber,let current = windowNumber(appPID) {
+   guard current == capturedWindowNumber else { return failed("The active window changed") }
+  } else {
+   guard let capturedWindow,
+         let current = axElement(AXUIElementCreateApplication(appPID),kAXFocusedWindowAttribute),
+         CFEqual(capturedWindow,current) else { return failed("The active window could not be verified") }
+  }
+  guard NSPasteboard.general.string(forType:.string)==text else { return failed("The clipboard changed") }
+  if target != nil { return unchangedTarget(requireContent:false) }
+  if let focused = focusedElement(appPID),elementString(focused,kAXSubroleAttribute) == kAXSecureTextFieldSubrole {
+   return failed("Secure field")
+  }
+  return true
+ }
+ private func postPasteShortcut(_ appPID:pid_t)->Bool {
+  guard CGPreflightPostEventAccess(),
+        let source = CGEventSource(stateID:.combinedSessionState),
+        let down = CGEvent(keyboardEventSource:source,virtualKey:9,keyDown:true),
+        let up = CGEvent(keyboardEventSource:source,virtualKey:9,keyDown:false)
+  else { return failed("Cannot send the paste shortcut") }
+  let character:[UniChar] = [0x0076]
+  for event in [down,up] {
+   event.flags = .maskCommand
+   character.withUnsafeBufferPointer {
+    event.keyboardSetUnicodeString(stringLength:$0.count,unicodeString:$0.baseAddress)
+   }
+   event.postToPid(appPID)
+  }
+  return true
  }
  func insert(_ text:String,pasteFallback:Bool = false,selectInserted:Bool = false)->Bool {
   guard !text.isEmpty else { return false }
   if pasteFallback {
-   guard !secureTarget,let pid,NSWorkspace.shared.frontmostApplication?.processIdentifier==pid else { return failed("Application changed or field is secure") }
-   guard let capturedWindowNumber,windowNumber(pid)==capturedWindowNumber else { return failed("The active window changed") }
-   guard NSPasteboard.general.string(forType:.string)==text else { return failed("The clipboard changed") }
-   if let target {
-    guard unchangedTarget(requireContent:false) else { return false }
-    let role=elementString(target,kAXRoleAttribute) ?? ""
-    guard elementString(target,kAXSubroleAttribute) != kAXSecureTextFieldSubrole else { return failed("Secure field") }
-    guard ![kAXButtonRole,"AXLink",kAXMenuItemRole].contains(role) else { return failed("Selected element is not an input field") }
+   guard let pid else { return failed("No saved application") }
+   guard canPasteInSavedWindow(pid,text:text) else { return false }
+   let bundle = NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? "unknown"
+   let menuItem = pasteMenuItem(pid)
+   let role = target.flatMap { elementString($0,kAXRoleAttribute) } ?? ""
+   let requiresMenu = target == nil || [kAXButtonRole,"AXLink",kAXMenuItemRole].contains(role)
+   // An enabled Paste command can identify a valid destination when the
+   // application's accessibility tree exposes a proxy instead of the editor.
+   guard !requiresMenu || menuItem != nil else { return failed("No enabled Paste command in \(bundle) for role \(role)") }
+   if let target,!requiresMenu {
     if let lastVoiceTarget,CFEqual(lastVoiceTarget,target),let lastVoiceText,selectedText()?.trimmingCharacters(in:.whitespacesAndNewlines)==lastVoiceText.trimmingCharacters(in:.whitespacesAndNewlines) { key(124) }
     lastVoiceTarget=target
    }
-   let bundle=NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? ""
-   if !["com.google.Chrome","com.apple.Safari"].contains(bundle),pasteByMenu(pid) { failureReason="";lastVoiceText=text;return true }
-   key(9,flags:.maskCommand);failureReason="";lastVoiceText=text;return true
+   guard canPasteInSavedWindow(pid,text:text) else { return false }
+   if let menuItem,AXUIElementPerformAction(menuItem,kAXPressAction as CFString) == .success {
+    pasteLog.notice("Menu accepted paste in \(bundle, privacy: .public)")
+   } else {
+    guard canPasteInSavedWindow(pid,text:text),postPasteShortcut(pid) else { return false }
+    pasteLog.notice("Sent paste shortcut to \(bundle, privacy: .public)")
+   }
+   failureReason=""
+   lastVoiceText=text
+   return true
   }
   guard unchangedTarget(),let target else { return false }
   if canInsert,AXUIElementSetAttributeValue(target,kAXSelectedTextAttribute as CFString,text as CFString) == .success {
@@ -232,6 +279,12 @@ import ApplicationServices
   return false
  }
 
+ private func usesWebEditor(_ element:AXUIElement?,pid:pid_t)->Bool {
+  let bundle = NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? ""
+  return ["com.openai.codex","com.google.Chrome","com.apple.Safari"].contains(bundle)
+   || element.map(belongsToWebEditor) == true
+ }
+
  private func isTextInput(_ element:AXUIElement)->Bool {
   let role = elementString(element,kAXRoleAttribute) ?? ""
   return [kAXTextFieldRole,kAXTextAreaRole,kAXComboBoxRole].contains(role)
@@ -243,53 +296,50 @@ import ApplicationServices
   return (value as? Bool) == true || axElement(element,"AXEditableAncestor") != nil
  }
 
- func insertLiveDictation(_ words:String,continuation:Bool) async -> Bool {
-  if !continuation,!secureTarget,let pid,
-     NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-     let capturedWindow,
-     let currentWindow = axElement(AXUIElementCreateApplication(pid),kAXFocusedWindowAttribute),
-     CFEqual(capturedWindow,currentWindow),
-     target.map({ !actuallyEditable($0) }) ?? true {
-   // The renderer may expose its field only after its accessibility tree loads.
-   captureTarget(live:true)
-  }
+ enum LiveInsertion {
+  case inserted, deferred, unconfirmed
+ }
+
+ func insertLiveDictation(_ words:String,continuation:Bool) async -> LiveInsertion {
   guard !secureTarget,let target,let pid,
         unchangedTarget(requireContent:false),
         elementString(target,kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
         actuallyEditable(target)
-  else { return failed("Live dictation has no focused editable field") }
+  else { return .deferred }
 
-  let bundle = NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? ""
-  let webEditor = ["com.openai.codex","com.google.Chrome","com.apple.Safari"].contains(bundle) || belongsToWebEditor(target)
   let text = continuation ? " " + words : dictationText(words)
-  if !webEditor {
-   guard unchangedTarget() else { return failed("Live dictation field or caret was edited") }
-   if canInsert,AXUIElementSetAttributeValue(target,kAXSelectedTextAttribute as CFString,text as CFString) == .success {
-    if let range = textRange(selectionValue),
-       let caret = selection(at:range.location + text.utf16.count) {
-     AXUIElementSetAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,caret)
-    }
-    refreshLiveSelection(target)
-    return true
-   }
+  if usesWebEditor(target,pid:pid) {
+   let bundle = NSRunningApplication(processIdentifier:pid)?.bundleIdentifier
+   guard ["com.google.Chrome","com.apple.Safari"].contains(bundle ?? "") else { return .deferred }
+   return await pasteLiveInBrowser(text,words:words,pid:pid,target:target)
   }
-  let activeWindow = axElement(AXUIElementCreateApplication(pid),kAXFocusedWindowAttribute)
-  let sameWindow = capturedWindow.flatMap { original in activeWindow.map { CFEqual(original,$0) } }
-   ?? (capturedWindowNumber != nil && capturedWindowNumber == windowNumber(pid))
-  guard sameWindow else { return failed("The active window changed") }
+  guard canInsert,unchangedTarget(),
+        AXUIElementSetAttributeValue(target,kAXSelectedTextAttribute as CFString,text as CFString) == .success
+  else { return .deferred }
+  if let range = textRange(selectionValue),
+     let caret = selection(at:range.location + text.utf16.count) {
+   AXUIElementSetAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,caret)
+  }
+  refreshLiveSelection(target)
+  return .inserted
+ }
 
-  let before = attributeText(kAXValueAttribute)
-  let beforeRange = textRange(selectionValue)
+ private func pasteLiveInBrowser(_ text:String,words:String,pid:pid_t,target:AXUIElement) async -> LiveInsertion {
+  guard let before = attributeText(kAXValueAttribute),unchangedTarget() else { return .deferred }
+  let beforeText = before as NSString
+  let expected: String? = textRange(selectionValue).flatMap { range in
+   range.location <= beforeText.length && range.length <= beforeText.length-range.location
+    ? beforeText.replacingCharacters(in:range,with:text) : nil
+  }
   let clipboard = NSPasteboard.general
   let saved = (clipboard.pasteboardItems ?? []).map { item in
    item.types.compactMap { type in item.data(forType:type).map { (type,$0) } }
   }
-  guard unchangedTarget(requireContent:false) else { return false }
   clipboard.clearContents()
   clipboard.setString(text,forType:.string)
-  let pasteChange = clipboard.changeCount
+  let change = clipboard.changeCount
   defer {
-   if clipboard.changeCount == pasteChange {
+   if clipboard.changeCount == change {
     clipboard.clearContents()
     let items = saved.map { contents in
      let item = NSPasteboardItem()
@@ -299,24 +349,21 @@ import ApplicationServices
     if !items.isEmpty { clipboard.writeObjects(items) }
    }
   }
-
-  // Send the shortcut through the foreground responder chain. Chromium and
-  // WebKit forward it to the content editor there, including contenteditable.
-  key(9,flags:.maskCommand,foreground:true)
-  for _ in 0..<8 {
+  let menu = pasteMenuItem(pid)
+  guard canPasteInSavedWindow(pid,text:text) else { return .deferred }
+  let dispatchedByMenu = menu.map { AXUIElementPerformAction($0,kAXPressAction as CFString) == .success } ?? false
+  guard dispatchedByMenu || postPasteShortcut(pid) else { return .deferred }
+  for _ in 0..<12 {
    try? await Task.sleep(for:.milliseconds(25))
-   guard unchangedTarget(requireContent:false) else { return false }
-   var current:CFTypeRef?
-   AXUIElementCopyAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,&current)
-   if attributeText(kAXValueAttribute) != before || textRange(current) != beforeRange {
+   guard unchangedTarget(requireContent:false) else { return .unconfirmed }
+   if let after = attributeText(kAXValueAttribute),after != before,
+      after == expected || (!before.contains(words) && after.contains(words)) {
     refreshLiveSelection(target)
-    return true
+    return .inserted
    }
   }
-  // Some web inputs report a static or absent AX value and caret. The paste
-  // event was dispatched to the still-focused editor.
-  if webEditor || (before == nil && beforeRange == nil) { return true }
-  return failed("The editor did not accept the live paste")
+  pasteLog.notice("Browser did not confirm the live paste")
+  return .unconfirmed
  }
 
  private func refreshLiveSelection(_ element:AXUIElement) {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Shortened the menu bar panel. Dictation and browser translation show their shortcuts at a glance, with direct links to models or permissions when setup is needed. The Keep Awake duration button also opens the application picker.
+- The dictation wave starts dim and monochrome, transitions smoothly to its recording colors, and fades when recording ends.
+- Improved automatic insertion when editors do not expose their active text field. Codex and Muse can insert after **fn** is released. Live models continue to insert as you speak in compatible fields, including supported Chrome and Safari editors.
+- If the active window changes or a browser cannot confirm a live paste, fnota leaves the remaining text in the clipboard. Unconfirmed fragments are not automatically pasted a second time.
+
 - Added Parakeet Ultra as a downloadable local model for multilingual dictation after recording.
 
 ## 0.1.0 Preview 8
