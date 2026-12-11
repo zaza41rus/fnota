@@ -65,16 +65,23 @@ struct AppMenu:View {
  }
 
  private var detailsDivider:some View {
-  Button {
+  let lineColor = Color(nsColor:.separatorColor)
+  return Button {
    editingShortcut = nil
    showingDetails.toggle()
   } label: {
    HStack(spacing:8) {
-    Rectangle().fill(Color(nsColor:.separatorColor)).frame(height:1)
-    Image(systemName:showingDetails ? "chevron.up" : "chevron.down")
-     .font(.system(size:14,weight:.medium)).foregroundStyle(.secondary)
+    Rectangle().fill(lineColor).frame(height:1)
+    Path { path in
+     path.move(to:CGPoint(x:0.5,y:1))
+     path.addLine(to:CGPoint(x:6,y:6))
+     path.addLine(to:CGPoint(x:11.5,y:1))
+    }
+     .stroke(Color(nsColor:.tertiaryLabelColor),style:StrokeStyle(lineWidth:1,lineCap:.round,lineJoin:.round),antialiased:false)
+     .frame(width:12,height:7)
+     .rotationEffect(.degrees(showingDetails ? 180 : 0))
      .accessibilityHidden(true)
-    Rectangle().fill(Color(nsColor:.separatorColor)).frame(height:1)
+    Rectangle().fill(lineColor).frame(height:1)
    }.frame(minHeight:30).contentShape(Rectangle())
   }
   .buttonStyle(.plain)
