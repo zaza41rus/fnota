@@ -5,12 +5,22 @@ import QuartzCore
  var onStatus:((String)->Void)?
  private var panel:NSPanel?
  private var positionTimer:Timer?
+ private var hideTask:Task<Void,Never>?
 
  func show(_ text:String,persistent:Bool = false) { onStatus?(text) }
  func hide() {}
 
- /// The wave follows the original dictation window without receiving input.
+ func showPreparingRecording(frame: @escaping @MainActor () -> NSRect?) {
+  showWave(frame:frame)
+ }
+
  func showRecording(frame: @escaping @MainActor () -> NSRect?) {
+  if panel == nil { showWave(frame:frame) }
+  (panel?.contentView as? RecordingWaveView)?.startRecording()
+ }
+
+ /// The wave follows the original dictation window without receiving input.
+ private func showWave(frame: @escaping @MainActor () -> NSRect?) {
   hideRecording()
   let originPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
   guard let target = frame(),let rect = waveFrame(in:target) else { return }
@@ -58,7 +68,22 @@ import QuartzCore
   return panel
  }
 
+ func finishRecording() {
+  guard hideTask == nil,let wave = panel?.contentView as? RecordingWaveView else { return }
+  guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+   hideRecording()
+   return
+  }
+  wave.fadeOut()
+  hideTask = Task { [weak self] in
+   do { try await Task.sleep(for:.seconds(RecordingWaveView.fadeOutDuration)) } catch { return }
+   self?.hideRecording()
+  }
+ }
+
  func hideRecording() {
+  hideTask?.cancel()
+  hideTask = nil
   positionTimer?.invalidate()
   positionTimer = nil
   panel?.orderOut(nil)
@@ -68,6 +93,11 @@ import QuartzCore
 }
 
 private enum RecordingColors {
+ static let monochrome = [
+  NSColor.white.cgColor,NSColor(white:0.70,alpha:1).cgColor,
+  NSColor(white:0.10,alpha:1).cgColor,NSColor(white:0.72,alpha:1).cgColor,
+  NSColor.white.cgColor
+ ]
  static let palette = [
   NSColor(srgbRed:0.29,green:0.67,blue:1,alpha:1).cgColor,
   NSColor(srgbRed:0.58,green:0.34,blue:1,alpha:1).cgColor,
@@ -89,7 +119,10 @@ private enum RecordingColors {
 }
 
 @MainActor private final class RecordingWaveView:NSView {
+ static let fadeOutDuration = 0.18
+ private let paint = CALayer()
  private let gradient = CAGradientLayer()
+ private let monochrome = CAGradientLayer()
  private let taper = CAGradientLayer()
  private let curves = CALayer()
  // Overlapping masks approximate a soft falloff without a high-opacity core.
@@ -99,16 +132,22 @@ private enum RecordingColors {
  ]
  private lazy var strokes = haze.map { _ in CAShapeLayer() }
  private let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+ private let preparingOpacity:Float = 0.62
+ private var isRecording = false
  private var intensity:CGFloat = 0
  private var phase:CGFloat = 0
 
  override init(frame:NSRect) {
   super.init(frame:frame)
   wantsLayer = true
-  let palette = RecordingColors.palette
-  gradient.colors = palette + [palette[0]]
-  gradient.startPoint = CGPoint(x:0,y:0.5)
-  gradient.endPoint = CGPoint(x:1,y:0.5)
+  monochrome.colors = RecordingColors.monochrome
+  monochrome.opacity = preparingOpacity
+  gradient.opacity = 0
+  for layer in [monochrome,gradient] {
+   layer.startPoint = CGPoint(x:0,y:0.5)
+   layer.endPoint = CGPoint(x:1,y:0.5)
+   paint.addSublayer(layer)
+  }
   taper.colors = [NSColor.clear.cgColor,NSColor.white.cgColor,
                   NSColor.white.cgColor,NSColor.clear.cgColor]
   taper.locations = [0,0.2,0.8,1]
@@ -126,15 +165,50 @@ private enum RecordingColors {
    stroke.shadowOffset = .zero
    curves.addSublayer(stroke)
   }
-  gradient.mask = curves
-  layer?.addSublayer(gradient)
-  RecordingColors.animate(gradient,colors:palette)
+  paint.mask = curves
+  layer?.addSublayer(paint)
  }
 
  required init?(coder:NSCoder) { nil }
 
+ func startRecording() {
+  guard !isRecording else { return }
+  isRecording = true
+  let palette = RecordingColors.palette
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  gradient.colors = palette + [palette[0]]
+  CATransaction.commit()
+  RecordingColors.animate(gradient,colors:palette)
+  let duration = reducedMotion ? 0 : 0.22
+  transitionOpacity(of:monochrome,to:0,duration:duration)
+  transitionOpacity(of:gradient,to:1,duration:duration)
+ }
+
+ func fadeOut() {
+  isRecording = false
+  transitionOpacity(of:gradient,to:0,duration:Self.fadeOutDuration)
+  transitionOpacity(of:monochrome,to:preparingOpacity,duration:Self.fadeOutDuration)
+  transitionOpacity(of:paint,to:0,duration:Self.fadeOutDuration)
+ }
+
+ private func transitionOpacity(of layer:CALayer,to opacity:Float,duration:CFTimeInterval) {
+  let current = layer.presentation()?.opacity ?? layer.opacity
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  layer.opacity = opacity
+  CATransaction.commit()
+  guard duration > 0 else { return }
+  let animation = CABasicAnimation(keyPath:"opacity")
+  animation.fromValue = current
+  animation.toValue = opacity
+  animation.duration = duration
+  animation.timingFunction = CAMediaTimingFunction(name:.easeInEaseOut)
+  layer.add(animation,forKey:"wave-opacity")
+ }
+
  func update(level:Float) {
-  guard !reducedMotion else { return }
+  guard isRecording,!reducedMotion else { return }
   let target = CGFloat(max(0,min(1,level)))
   let rise = max(0,target-intensity)
   intensity += (target-intensity) * (target > intensity ? 0.88 : 0.49)
@@ -146,6 +220,8 @@ private enum RecordingColors {
   super.layout()
   CATransaction.begin()
   CATransaction.setDisableActions(true)
+  paint.frame = bounds
+  monochrome.frame = bounds
   gradient.frame = bounds
   taper.frame = bounds
   curves.frame = bounds
@@ -169,7 +245,7 @@ private enum RecordingColors {
    if step == 0 { path.move(to:point) }
    else { path.addLine(to:point) }
   }
-  gradient.opacity = Float(0.58 + 0.42*intensity)
+  paint.opacity = Float(0.58 + 0.42*intensity)
   for stroke in strokes { stroke.path = path }
   CATransaction.commit()
  }

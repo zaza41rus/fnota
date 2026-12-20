@@ -1,5 +1,11 @@
-import json,hashlib,pathlib,subprocess,time
-root=pathlib.Path('/Volumes/T9/UniversalMac/ModelDownloads/2026-10-25');out=pathlib.Path('UniversalMac/test-results/speech-catalog');results=[]
+import argparse,json,hashlib,pathlib,subprocess,time
+
+parser = argparse.ArgumentParser(description="Validate a downloaded FNote speech catalog.")
+parser.add_argument("catalog_directory", type=pathlib.Path, help="Directory containing manifest.json and model folders")
+root = parser.parse_args().catalog_directory
+if not (root / "manifest.json").is_file():
+ parser.error(f"manifest.json is missing from {root}")
+out=pathlib.Path('UniversalMac/test-results/speech-catalog');results=[]
 for m in json.loads((root/'manifest.json').read_text()):
  row={'id':m['id'],'integrity':True,'files':[],'tests':[]};folder=root/m['id']
  for f in m['files']:

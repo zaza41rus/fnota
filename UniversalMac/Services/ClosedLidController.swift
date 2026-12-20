@@ -6,11 +6,15 @@ import CryptoKit
  var active=false
  var message=""
  private let uid=getuid()
- private var leaseURL:URL { URL(fileURLWithPath:"/private/var/run/fnota-lid-\(uid)/lease.json") }
+ private var leaseURL:URL { URL(fileURLWithPath:"/private/var/run/fnota-lid-\(uid)/codex-stats-lease.json") }
  private var statusURL:URL { URL(fileURLWithPath:"/private/var/run/fnota-lid-status-\(uid).json") }
  var installed:Bool {
   guard let a=try? FileManager.default.attributesOfItem(atPath:"/Library/PrivilegedHelperTools/local.fnota.lid") else { return false }
-  return (a[.ownerAccountID] as? NSNumber)?.intValue==0 && ((a[.posixPermissions] as? NSNumber)?.intValue ?? 0)&0o022==0
+  guard (a[.ownerAccountID] as? NSNumber)?.intValue==0,((a[.posixPermissions] as? NSNumber)?.intValue ?? 0)&0o022==0,
+        let data=try? Data(contentsOf:URL(fileURLWithPath:"/Library/LaunchDaemons/local.fnota.lid.plist")),
+        let plist=(try? PropertyListSerialization.propertyList(from:data,options:[],format:nil)) as? [String:Any],
+        let environment=plist["EnvironmentVariables"] as? [String:String] else { return false }
+  return environment["FNOTA_SHARED_LID_HELPER"]=="1"
  }
  private func save(_ value:Bool) { enabled=value;UserDefaults.standard.set(value,forKey:"closedLidEnabled") }
  func request(_ awake:Bool,remaining:TimeInterval?=nil) {
@@ -53,7 +57,7 @@ import CryptoKit
    do {
     guard let source=Bundle.main.url(forResource:"fnota-lid-helper",withExtension:nil) else { throw AppFailure.message("Closed-lid helper is missing from the application") }
     let digest=SHA256.hash(data:try Data(contentsOf:source)).map{String(format:"%02x",$0)}.joined()
-    let plist:[String:Any]=["Label":"local.fnota.lid","ProgramArguments":["/Library/PrivilegedHelperTools/local.fnota.lid",String(uid)],"RunAtLoad":true,"KeepAlive":true,"ThrottleInterval":5,"ProcessType":"Background"]
+    let plist:[String:Any]=["Label":"local.fnota.lid","ProgramArguments":["/Library/PrivilegedHelperTools/local.fnota.lid",String(uid)],"RunAtLoad":true,"KeepAlive":true,"ThrottleInterval":5,"ProcessType":"Background","EnvironmentVariables":["FNOTA_SHARED_LID_HELPER":"1"]]
     let encoded=try PropertyListSerialization.data(fromPropertyList:plist,format:.xml,options:0).base64EncodedString()
     func quote(_ s:String)->String { "'"+s.replacingOccurrences(of:"'",with:"'\\''")+"'" }
     let command="""

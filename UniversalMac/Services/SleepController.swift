@@ -44,11 +44,7 @@ import IOKit.ps
   timer=Timer(timeInterval:1,repeats:true) { [weak self] _ in Task { @MainActor in self?.checkConditions() } }
   if let timer { RunLoop.main.add(timer,forMode:.common) }
   checkConditions()
-  if enabled {
-   closedLid.setEnabled(true,awake:true) { [weak self] ready in
-    if !ready { self?.stop() }
-   }
-  }
+
  }
  private func releaseAssertions() { for id in assertions { IOPMAssertionRelease(id) };assertions=[];active=false }
  func stop(preservePreference:Bool=false) {

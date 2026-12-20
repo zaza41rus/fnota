@@ -6,10 +6,10 @@ struct ContentView:View {
  @State private var back:[String]=[]
  @State private var forward:[String]=[]
  @State private var navigating=false
- private let pages=["speech","translation","keyboard","about","permissions"]
+ private let pages=["speech","translation","keyboard","awake","about","permissions"]
  private var selection:Binding<String?> { Binding(get:{ pages.contains(state.settingsPage) ? state.settingsPage : "speech" },set:{ if let value=$0 { state.settingsPage=value } }) }
  private var title:LocalizedStringKey {
-  switch state.settingsPage { case "translation":"Browser translation";case "keyboard":"Keyboard layout";case "about":"About fnota";case "permissions":"Permissions";default:"Dictation" }
+  switch state.settingsPage { case "translation":"Browser translation";case "keyboard":"Keyboard layout";case "awake":"Keep awake";case "about":"About fnota";case "permissions":"Permissions";default:"Dictation" }
  }
  private var appIcon: some View {
   let isDark = colorScheme == .dark
@@ -46,6 +46,7 @@ struct ContentView:View {
      sidebarRow("Dictation",icon:"mic",page:"speech")
      sidebarRow("Browser translation",icon:"character.bubble",page:"translation")
      sidebarRow("Keyboard layout",icon:"keyboard",page:"keyboard")
+     sidebarRow("Keep awake",icon:"cup.and.saucer",page:"awake")
     }
     Section("More") {
      sidebarRow("About fnota",icon:"info.circle",page:"about")
@@ -57,6 +58,7 @@ struct ContentView:View {
     switch state.settingsPage {
     case "translation":TranslationSettingsView(state:state)
     case "keyboard":KeyboardLayoutSettingsView(state:state)
+    case "awake":KeepAwakeSettingsView(state:state)
     case "about":AboutSettingsView(state:state)
     case "permissions":PermissionsSettingsView(state:state)
     default:SpeechSettingsView(state:state)

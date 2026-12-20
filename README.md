@@ -1,3 +1,21 @@
+# fnota + Codex Stats
+
+Optional Apple Silicon edition for macOS 27 or later. With ChatGPT Desktop running,
+fnota shows the Codex five-hour and weekly limits, reset times, and available resets.
+Click **Available resets** to open ChatGPT Usage in your browser.
+
+Install **fnota + Codex Stats.app** in **Applications**. Its bundle ID is
+`local.safarilocalru.UniversalMac.CodexStats`. Both editions can run together.
+While standard fnota is running, it handles global shortcuts and keyboard layout
+switching. The Codex Stats edition resumes those features after standard fnota exits.
+Downloaded speech and translation models are shared with standard fnota.
+
+This preview is ad hoc signed and is not notarized. The application reads quota
+data through the installed Codex client. The release does not contain account
+credentials, usage statistics, or user settings.
+
+---
+
 # fnota
 
 <img src="UniversalMac/Resources/AppIcon-preview.png" width="96" alt="fnota app icon">
