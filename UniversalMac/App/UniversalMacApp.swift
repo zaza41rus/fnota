@@ -28,7 +28,7 @@ private struct StatusIconView:View {
  @Environment(\.openSettings) private var openSettings
  var body:some View {
   statusImage
-   .accessibilityLabel(state.sleep.enabled ? Text("Keep macOS awake") : Text("fnota"))
+   .accessibilityLabel(state.sleep.active ? Text("Keep macOS awake") : Text("fnota"))
    .onAppear {
    if let index=CommandLine.arguments.firstIndex(of:"--show-settings") {
     if CommandLine.arguments.count>index+1 { state.settingsPage=CommandLine.arguments[index+1] }
@@ -38,24 +38,16 @@ private struct StatusIconView:View {
  }
 
  private var statusImage:Image {
-  guard state.sleep.enabled,
-        let original = NSImage(systemSymbolName:"fn",accessibilityDescription:nil),
-        let symbol = original.withSymbolConfiguration(
-         NSImage.SymbolConfiguration(pointSize:15,weight:.regular)
-          .applying(.init(paletteColors:[.labelColor]))
-        )
-  else { return Image(systemName:"fn") }
-
-  let dotDiameter:CGFloat = 5
-  let gap:CGFloat = 5
-  let height = max(16,symbol.size.height)
-  let icon = NSImage(size:NSSize(width:dotDiameter+gap+symbol.size.width,height:height),flipped:false) { rect in
-   NSColor(srgbRed:243/255,green:140/255,blue:238/255,alpha:1).setFill()
-   NSBezierPath(ovalIn:NSRect(x:0,y:(rect.height-dotDiameter)/2,width:dotDiameter,height:dotDiameter)).fill()
-   symbol.draw(at:NSPoint(x:dotDiameter+gap,y:(rect.height-symbol.size.height)/2),from:.zero,operation:.sourceOver,fraction:1)
-   return true
+  guard let original = NSImage(systemSymbolName:"fn",accessibilityDescription:nil) else {
+   return Image(systemName:"fn")
   }
-  return Image(nsImage:icon).renderingMode(.original)
+  let sizing = NSImage.SymbolConfiguration(pointSize:15,weight:.regular)
+  if state.sleep.active,
+     let tinted = original.withSymbolConfiguration(sizing.applying(.init(paletteColors:[.controlAccentColor]))) {
+   return Image(nsImage:tinted).renderingMode(.original)
+  }
+  let symbol = original.withSymbolConfiguration(sizing) ?? original
+  return Image(nsImage:symbol).renderingMode(.template)
  }
 
 }
