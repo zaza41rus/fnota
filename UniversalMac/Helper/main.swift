@@ -81,6 +81,7 @@ timer.schedule(deadline:.now(),repeating:2)
 timer.setEventHandler {
  let clients = [
   ("lease.json","local.safarilocalru.UniversalMac","/Applications/fnota.app/Contents/MacOS/UniversalMac"),
+  ("codex-stats-lease.json","local.safarilocalru.UniversalMac.CodexStats","/Applications/fnota+.app/Contents/MacOS/FnotaCodexStats"),
   ("codex-stats-lease.json","local.safarilocalru.UniversalMac.CodexStats","/Applications/fnota + Codex Stats.app/Contents/MacOS/FnotaCodexStats")
  ]
  let now=Date().timeIntervalSince1970

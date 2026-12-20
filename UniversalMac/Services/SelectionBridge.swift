@@ -3,6 +3,7 @@ import ApplicationServices
 import Carbon
 import OSLog
 @MainActor final class SelectionBridge {
+ var closeStatusPopover: (() -> Bool)?
  private var previousApplication:NSRunningApplication?
  private var activationObserver:NSObjectProtocol?
  private let pasteLog = Logger(subsystem:"local.safarilocalru.UniversalMac.CodexStats",category:"DictationPaste")
@@ -25,7 +26,7 @@ import OSLog
   return hadFocus
  }
  func prepareDictationTarget(live:Bool = false) async {
-  let panelHadFocus=Self.dismissStatusPanels(NSApp.windows,keyWindow:NSApp.keyWindow)
+  let panelHadFocus=closeStatusPopover?() ?? Self.dismissStatusPanels(NSApp.windows,keyWindow:NSApp.keyWindow)
   // Restore the previous app only when leaving our transient status panel.
   // Fn in Settings keeps that window open and does not activate another app.
   if panelHadFocus,NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier,let previousApplication,!previousApplication.isTerminated {

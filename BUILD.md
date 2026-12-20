@@ -1,4 +1,4 @@
-# Build fnota
+# Build fnota+
 
 Use an Apple Silicon Mac running macOS 27 or later, with the macOS 27 SDK, Xcode Command Line Tools, and an active Xcode installation selected with `xcode-select`.
 
@@ -18,6 +18,6 @@ A fresh clone requires you to prepare these libraries. With CMake and Ninja inst
 FNOTA_CONFIGURATION=Release bash UniversalMac/script/build_and_run.sh --build-only
 ```
 
-The script creates an ad hoc signed app at `UniversalMac/dist.noindex/fnota + Codex Stats.app`. To build a distributable ZIP and checksum, run `bash UniversalMac/script/package_release.sh`. Install models separately in fnota. Keep the native library and model license notices when redistributing them.
+The script creates an ad hoc signed app at `UniversalMac/dist.noindex/fnota+.app`. To build a distributable ZIP and checksum, run `bash UniversalMac/script/package_release.sh`. Install models separately in fnota. Keep the native library and model license notices when redistributing them.
 
 The main build entry point is `UniversalMac/UniversalMac.xcodeproj`. Some development notes and tests in the source tree refer to historical model paths.

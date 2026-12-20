@@ -4,22 +4,22 @@ import AppKit
 struct AppMenu:View {
  @Bindable var state:AppState
  let codexLimits:CodexLimitsMonitor
- @Environment(\.openSettings) private var openSettings
+ let openSettings: (String) -> Void
+ let closePopover: () -> Void
  @State private var choosingAwakeOptions = false
  @AppStorage("menuShowsFeatureDetails") private var showingDetails = true
  @State private var editingShortcut:ConfigurableShortcut?
- @State private var panelHeight:CGFloat = 175
- private var panelWidth:CGFloat { codexLimits.isRunning ? 396 : 260 }
+ private let panelWidth:CGFloat = 260
 
  var body:some View {
   VStack(spacing:0) {
    awakeRow
-   if showingDetails {
-    if codexLimits.isRunning { CodexLimitsView(monitor:codexLimits) }
-    else { featureDetails }
+   if codexLimits.isRunning {
+    CodexLimitsView(monitor:codexLimits,closePopover:closePopover)
    }
+   if showingDetails { featureDetails }
    detailsDivider
-   menuAction("Settings…",hint:"⌘,") { showWindow(permissionsMissing ? "permissions" : "speech") }
+   menuAction("Settings…",hint:"⌘,") { openSettings(permissionsMissing ? "permissions" : "speech") }
     .keyboardShortcut(",",modifiers:.command)
    menuAction("Quit",hint:"⌘Q") { NSApp.terminate(nil) }
     .keyboardShortcut("q",modifiers:.command)
@@ -27,8 +27,7 @@ struct AppMenu:View {
   .padding(.horizontal,12).padding(.top,10).padding(.bottom,6).frame(width:panelWidth)
   .font(.system(size:NSFont.systemFontSize,weight:.regular)).controlSize(.regular)
   .fixedSize(horizontal:false,vertical:true)
-  .onGeometryChange(for:CGFloat.self,of: { $0.size.height }) { panelHeight = $0 }
-  .background(StatusPanelMarker(preferredHeight:panelHeight,preferredWidth:panelWidth).frame(width:0,height:0))
+  .environment(\.locale,Locale(identifier:state.uiLanguage))
   .onChange(of:codexLimits.isRunning) { editingShortcut = nil }
   .onAppear { state.translationModels.refreshInstalled();state.refreshSystemState() }
  }
@@ -89,14 +88,7 @@ struct AppMenu:View {
    }.frame(minHeight:30).contentShape(Rectangle())
   }
   .buttonStyle(.plain)
-  .accessibilityLabel(Text(detailsToggleLabel))
- }
-
- private var detailsToggleLabel:LocalizedStringKey {
-  if codexLimits.isRunning {
-   return showingDetails ? "Hide Codex limits" : "Show Codex limits"
-  }
-  return showingDetails ? "Hide feature details" : "Show feature details"
+  .accessibilityLabel(Text(showingDetails ? "Hide feature details" : "Show feature details"))
  }
 
  private var featureDetails:some View {
@@ -122,13 +114,6 @@ struct AppMenu:View {
 
  private var permissionsMissing:Bool {
   state.permissions.issues.contains { $0.id == "microphone" || $0.id == "accessibility" }
- }
-
- private func showWindow(_ page:String) {
-  state.settingsPage = page
-  _ = SelectionBridge.dismissStatusPanels(NSApp.windows,keyWindow:NSApp.keyWindow)
-  NSApp.activate(ignoringOtherApps:true)
-  openSettings()
  }
 
  private func menuAction(_ title:LocalizedStringKey,hint:String,action:@escaping () -> Void) -> some View {

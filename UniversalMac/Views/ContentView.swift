@@ -38,7 +38,7 @@ struct ContentView:View {
     HStack(spacing:10) {
      appIcon
      VStack(alignment:.leading,spacing:2) {
-      Text("fnota").font(.headline).foregroundStyle(.primary)
+      Text("fnota+").font(.headline).foregroundStyle(.primary)
       (Text("Version") + Text(" " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.1.0"))).foregroundStyle(.secondary)
      }.font(.caption)
     }.padding(.vertical,12).selectionDisabled()
@@ -73,6 +73,7 @@ struct ContentView:View {
   }.navigationSplitViewStyle(.balanced).toolbar(removing:.sidebarToggle)
    .background(SettingsWindowStyle().frame(width:0,height:0))
    .frame(minWidth:820,idealWidth:900,minHeight:560,idealHeight:650)
+   .environment(\.locale,Locale(identifier:state.uiLanguage))
    .onAppear { state.refreshSystemState();state.translationModels.refreshInstalled() }
    .onChange(of:state.voiceEnabled) { state.refreshSystemState() }
    .onChange(of:state.translationEnabled) { state.refreshSystemState() }

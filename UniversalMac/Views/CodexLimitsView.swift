@@ -2,141 +2,203 @@ import SwiftUI
 
 struct CodexLimitsView: View {
     let monitor: CodexLimitsMonitor
+    let closePopover: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Codex limits").fontWeight(.semibold).accessibilityAddTraits(.isHeader)
-            if let snapshot = monitor.snapshot {
-                limitRow("5 hours", window: snapshot.fiveHour)
-                limitRow("Week", window: snapshot.weekly)
-                if let resets = snapshot.resetCredits {
-                    resetCredits(resets)
-                }
-            } else if !monitor.refreshFailed {
-                Text("Loading Codex limits…").foregroundStyle(.secondary)
+        let fiveHour = currentWindow(monitor.snapshot?.fiveHour)
+        let weekly = currentWindow(monitor.snapshot?.weekly)
+        let resets = monitor.snapshot?.resetCredits
+        let count = max(0, resets?.availableCount ?? 0)
+        let expiry = count > 0 ? nextExpiry(resets?.credits) : nil
+        return Button {
+            guard let url = URL(string: "https://chatgpt.com/settings/usage") else { return }
+            closePopover()
+            openURL(url)
+        } label: {
+            HStack(alignment: .center) {
+                Text("Codex limits").offset(y: -1)
+                Spacer()
+                CodexLimitRing(
+                    fiveHour: fiveHour?.remainingPercent,
+                    weekly: weekly?.remainingPercent,
+                    fiveHourTimer: countdown(to: fiveHour?.resetDate, width: .narrow) ?? "—",
+                    weeklyTimer: countdown(to: weekly?.resetDate, width: .narrow) ?? "—",
+                    resetCount: count,
+                    expiryRows: expiryRows(for: expiry)
+                )
+                .accessibilityHidden(true)
             }
-            if monitor.refreshFailed {
-                HStack {
-                    Text(monitor.snapshot == nil ? "Codex limits unavailable" : "Showing last known limits")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Retry", action: monitor.refresh)
-                }
-            }
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
         .padding(.vertical, 8)
+        .accessibilityLabel(Text("Codex limits"))
+        .accessibilityValue(Text(verbatim: [
+            spokenLimit("5 hours", window: fiveHour),
+            spokenLimit("Week", window: weekly),
+            count > 0 ? "\(L("Available resets")) \(count.formatted(.number.locale(locale)))" : nil,
+            countdown(to: expiry, width: .wide).map { String(format: L("Expires in %@"), $0) }
+        ].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityHint(Text("Opens ChatGPT Usage in your browser"))
     }
 
-    private func limitRow(_ title: String, window: UsageWindow?) -> some View {
-        let current = window.flatMap { value in
-            value.resetDate.map { $0 <= monitor.now } == true ? nil : value
-        }
-        return VStack(alignment: .leading, spacing: 5) {
-            valueRow(
-                title,
-                value: current.map { "\($0.remainingPercent)%" } ?? "—",
-                reset: current.map { resetDescription($0.resetDate) }
-            )
-            if let current {
-                ProgressView(value: Double(current.remainingPercent), total: 100)
-                    .progressViewStyle(.linear)
-                    .tint(Color(nsColor: .secondaryLabelColor))
-                    .controlSize(.small)
-                    .accessibilityHidden(true)
-            } else {
-                Text(window == nil ? "Unavailable" : "Awaiting updated limit")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-        }
+    private func nextExpiry(_ credits: [ResetCredit]?) -> Date? {
+        credits?.filter { $0.status == "available" }
+            .compactMap(\.expiresAt)
+            .map(Date.init(timeIntervalSince1970:))
+            .filter { $0 > monitor.now }
+            .min()
     }
 
-    private func resetDescription(_ date: Date?) -> String {
-        guard let date else { return L("Reset time unavailable") }
-        if Calendar.current.isDate(date, inSameDayAs: monitor.now) {
-            return String(format: L("Today, %@"), formatted(date, includeDate: false))
-        }
-        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(locale))
+    private func countdown(to date: Date?, width: Duration.UnitsFormatStyle.UnitWidth) -> String? {
+        guard let date, date > monitor.now else { return nil }
+        let minutes = ceil(date.timeIntervalSince(monitor.now) / 60)
+        return Duration.seconds(minutes * 60).formatted(
+            .units(allowed: [.days, .hours, .minutes], width: width, maximumUnitCount: 2).locale(locale)
+        )
     }
 
-    private func resetCredits(_ resets: ResetCreditsSummary) -> some View {
-        let credits = resets.credits?.filter { $0.status == "available" } ?? []
-        return VStack(alignment: .leading, spacing: 5) {
-            Button {
-                guard let url = URL(string: "https://chatgpt.com/settings/usage") else { return }
-                _ = SelectionBridge.dismissStatusPanels(NSApp.windows, keyWindow: NSApp.keyWindow)
-                openURL(url)
-            } label: {
-                HStack(spacing: 8) {
-                    Text("Available resets")
-                    Image(systemName: "arrow.up.right")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Spacer()
-                    Text(resets.availableCount, format: .number)
-                        .fontWeight(.semibold)
-                        .monospacedDigit()
-                }
-                .font(.body)
-                .foregroundStyle(.primary)
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(Text("Opens ChatGPT Usage in your browser"))
-            ForEach(Array(credits.enumerated()), id: \.offset) { _, credit in
-                creditRow(credit)
-            }
-            if credits.count < resets.availableCount {
-                Text("Some reset expiry dates are unavailable")
-            }
+    private func expiryRows(for date: Date?) -> [String] {
+        guard let date, date > monitor.now else { return [] }
+        let seconds = date.timeIntervalSince(monitor.now)
+        let hours = Int(seconds / 3_600)
+        let days = hours / 24
+        let hourText = Duration.seconds((hours % 24) * 3_600)
+            .formatted(.units(allowed: [.hours], width: .narrow).locale(locale))
+        if days > 0 {
+            let dayText = Duration.seconds(days * 86_400)
+                .formatted(.units(allowed: [.days], width: .narrow).locale(locale))
+            return [dayText, hourText]
         }
-        .foregroundStyle(.secondary)
-        .font(.callout)
+        if hours > 0 { return [hourText] }
+        let minutes = Int(ceil(seconds / 60))
+        return [Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .narrow).locale(locale))]
     }
 
-    private func valueRow(_ title: String, value: String, reset: String? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(verbatim: L(title))
-            Spacer(minLength: 4)
-            if let reset {
-                Text(verbatim: reset)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityLabel(Text(verbatim: String(format: L("Reset: %@"), reset)))
+    private func spokenLimit(_ title: String, window: UsageWindow?) -> String {
+        let remaining = window.map { String(format: L("%lld%% left"), Int64($0.remainingPercent)) } ?? L("Unavailable")
+        let reset = countdown(to: window?.resetDate, width: .wide).map { String(format: L("resets in %@"), $0) }
+        return [L(title), remaining, reset].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func currentWindow(_ window: UsageWindow?) -> UsageWindow? {
+        guard let window, window.resetDate.map({ $0 <= monitor.now }) != true else { return nil }
+        return window
+    }
+}
+
+private struct CodexLimitRing: View {
+    let fiveHour: Int?
+    let weekly: Int?
+    let fiveHourTimer: String
+    let weeklyTimer: String
+    let resetCount: Int
+    let expiryRows: [String]
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let size: CGFloat = 44
+    private let radius: CGFloat = 20
+    private var showingExpiry: Bool { hovered && !expiryRows.isEmpty }
+    private var dotSpacing: Double { min(15, 100 / Double(max(1, resetCount - 1))) }
+    private var gap: Double { resetCount == 0 ? 0 : min(116, Double(resetCount - 1) * dotSpacing + 24) }
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 1) {
+            GridRow(alignment: .firstTextBaseline) {
+                number(fiveHour)
+                Text(verbatim: fiveHourTimer).fixedSize().frame(height: 13)
             }
-            Text(verbatim: value).fontWeight(.semibold).monospacedDigit().fixedSize()
+            GridRow(alignment: .firstTextBaseline) {
+                number(weekly)
+                Text(verbatim: weeklyTimer).fixedSize().frame(height: 13)
+            }
         }
-        .font(.body)
+        .font(.system(size: 12, weight: .regular).monospacedDigit())
         .foregroundStyle(.primary)
-        .accessibilityElement(children: .combine)
+        .frame(height: size)
+        .overlay(alignment: .leading) { ring }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: showingExpiry)
     }
 
-    private func creditRow(_ credit: ResetCredit) -> some View {
-        guard let timestamp = credit.expiresAt else {
-            return Text("No expiry")
+    private var ring: some View {
+        ZStack {
+            ZStack {
+                let weeklyLength = 198 - gap
+                let weeklyFill = weeklyLength * Double(weekly ?? 0) / 100
+                arc(start: 222, sweep: 96, filled: 96 * Double(fiveHour ?? 0) / 100, percent: fiveHour)
+                if resetCount == 0 {
+                    arc(start: 189, sweep: -198, filled: weeklyFill, percent: weekly)
+                } else {
+                    let half = weeklyLength / 2
+                    arc(start: 189, sweep: -half, filled: min(weeklyFill, half), percent: weekly)
+                    arc(start: 90 - gap / 2, sweep: -half, filled: max(0, weeklyFill - half), percent: weekly)
+                }
+            }
+            .opacity(showingExpiry ? 0.25 : 1)
+
+            ForEach(0..<resetCount, id: \.self) { index in
+                let angle = (90 + (Double(index) - Double(resetCount - 1) / 2) * dotSpacing) * .pi / 180
+                let diameter = min(3.2, radius * dotSpacing * .pi / 180 * 0.7)
+                Circle()
+                    .fill(showingExpiry ? Color.primary : Color(nsColor: .secondaryLabelColor))
+                    .frame(width: diameter, height: diameter)
+                    .offset(x: radius * cos(angle), y: radius * sin(angle))
+            }
+
+            if showingExpiry {
+                VStack(spacing: 1) {
+                    ForEach(expiryRows, id: \.self) { row in
+                        Text(verbatim: row).frame(height: 13)
+                    }
+                }
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .fixedSize()
+            }
         }
-        let date = Date(timeIntervalSince1970: timestamp)
-        let remaining = date.timeIntervalSince(monitor.now)
-        let dateText = formatted(date, includeDate: true)
-        let text: String
-        if remaining > 0 {
-            let duration = Duration.seconds(remaining).formatted(
-                .units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2).locale(locale)
-            )
-            text = String(format: L("Expires %@ · %@ left"), dateText, duration)
-        } else {
-            text = String(format: L("Expired %@"), dateText)
-        }
-        return Text(verbatim: text).foregroundStyle(remaining < 72 * 3_600 ? Color(nsColor: .systemRed) : Color(nsColor: .secondaryLabelColor))
+        .frame(width: size, height: size)
+        .contentShape(Circle())
+        .onHover { hovered = $0 }
     }
 
-    private func formatted(_ date: Date, includeDate: Bool) -> String {
-        date.formatted(Date.FormatStyle(date: includeDate ? .abbreviated : .omitted, time: .shortened).locale(locale))
+    private func number(_ percent: Int?) -> some View {
+        Text(verbatim: percent.map(String.init) ?? "—")
+            .fontWeight(.medium)
+            .frame(width: size, height: 13, alignment: .center)
+            .opacity(showingExpiry ? 0 : 1)
+    }
+
+    private func arc(start: Double, sweep: Double, filled: Double, percent: Int?) -> some View {
+        let warning = Color(nsColor: .systemRed)
+        let fill = percent.map { $0 <= 25 } == true ? warning : Color(nsColor: .secondaryLabelColor)
+        let stroke = StrokeStyle(lineWidth: 2.5, lineCap: .round)
+        return ZStack {
+            LimitArc(start: start, sweep: sweep, radius: radius)
+                .stroke(percent == 0 ? warning.opacity(0.65) : Color.primary.opacity(0.16), style: stroke)
+            if filled > 0 {
+                LimitArc(start: start, sweep: sweep < 0 ? -filled : filled, radius: radius)
+                    .stroke(fill, style: stroke)
+            }
+        }
+    }
+}
+
+private struct LimitArc: Shape {
+    let start: Double
+    let sweep: Double
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addArc(
+            center: CGPoint(x: rect.midX, y: rect.midY),
+            radius: radius,
+            startAngle: .degrees(start),
+            endAngle: .degrees(start + sweep),
+            clockwise: sweep < 0
+        )
+        return path
     }
 }

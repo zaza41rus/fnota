@@ -1,18 +1,20 @@
-# fnota + Codex Stats
+# fnota+
 
-Optional Apple Silicon edition for macOS 27 or later. With ChatGPT Desktop running,
-fnota shows the Codex five-hour and weekly limits, reset times, and available resets.
-Click **Available resets** to open ChatGPT Usage in your browser.
+fnota+ is the optional edition of fnota with Codex limits in the menu bar.
+It includes local dictation, browser translation, keyboard layout correction and Keep awake.
 
-Install **fnota + Codex Stats.app** in **Applications**. Its bundle ID is
-`local.safarilocalru.UniversalMac.CodexStats`. Both editions can run together.
-While standard fnota is running, it handles global shortcuts and keyboard layout
-switching. The Codex Stats edition resumes those features after standard fnota exits.
-Downloaded speech and translation models are shared with standard fnota.
+- [Download fnota+](https://github.com/zaza41rus/fnota/releases/tag/v0.1.0-plus-preview.2)
+- [Установка и разрешения macOS / macOS permissions](PERMISSIONS.md)
+- [Build from source](BUILD.md)
 
-This preview is ad hoc signed and is not notarized. The application reads quota
-data through the installed Codex client. The release does not contain account
-credentials, usage statistics, or user settings.
+When ChatGPT Desktop is running, the ring shows the five-hour and weekly allowances.
+The two timers show when each allowance refreshes. Dots indicate available banked resets.
+Hover over the ring to see the closest known reset expiry. Click the Codex limits row
+to open ChatGPT Usage in your browser. The divider in the menu reveals shortcut hints.
+
+fnota+ uses a separate application identifier. If both editions are open, standard fnota
+handles the global shortcuts and keyboard layout switching. Both editions can use the
+same downloaded models.
 
 ---
 

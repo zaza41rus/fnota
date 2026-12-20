@@ -355,3 +355,4 @@
 "Today, %@" = "Сегодня, %@";
 "Reset: %@" = "Сброс: %@";
 "Opens ChatGPT Usage in your browser" = "Открывает страницу использования ChatGPT в браузере";
+"Expires in %@" = "Истекает через %@";

@@ -12,7 +12,7 @@ struct SettingsWindowStyle:NSViewRepresentable {
     guard let window=self?.window else { return }
     window.styleMask.insert([.resizable,.miniaturizable])
     window.toolbarStyle = .unified
-    window.title = "fnota"
+    window.title = "fnota+"
     window.titleVisibility = .hidden
     window.toolbar?.displayMode = .iconOnly
     if let toolbar=window.toolbar {
