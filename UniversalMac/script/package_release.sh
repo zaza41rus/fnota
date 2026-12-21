@@ -4,7 +4,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${FNOTA_BUILD_DIR:-"$ROOT_DIR/dist.noindex"}"
 RELEASE_DIR="${FNOTA_RELEASE_DIR:-"$ROOT_DIR/release"}"
 APP="$BUILD_DIR/fnota+.app"
-ARCHIVE_NAME=fnota-plus-0.1.0-preview.2-arm64.zip
+ARCHIVE_NAME=fnota-plus-0.1.0-preview.3-arm64.zip
 
 codesign --verify --deep --strict "$APP"
 mkdir -p "$RELEASE_DIR"

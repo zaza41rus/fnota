@@ -142,23 +142,26 @@ import SwiftUI
 
  private func observeStatus() {
   withObservationTracking {
-   let status = statusValue
-   let awake = state.sleep.active
-   let label = codexLimits.isRunning ? status?.label ?? "—" : nil
-   let appName = Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "fnota+"
-   let title = [appName,awake ? L("Keep macOS awake") : nil,status?.description]
-    .compactMap { $0 }.joined(separator:" · ")
-   _ = state.uiLanguage
-   if let button = statusItem.button {
-    if previousStatus?.label != label || previousStatus?.awake != awake {
-     button.image = statusImage(label:label,awake:awake)
-     previousStatus = (label,awake)
-    }
-    button.setAccessibilityLabel(title)
-   }
+   updateStatusButton()
   } onChange: { [weak self] in
    Task { @MainActor in self?.observeStatus() }
   }
+ }
+
+ private func updateStatusButton() {
+  let status = statusValue
+  let awake = state.sleep.active
+  let label = codexLimits.isRunning ? status?.label ?? "—" : nil
+  let appName = Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "fnota+"
+  let title = [appName,awake ? L("Keep macOS awake") : nil,status?.description]
+   .compactMap { $0 }.joined(separator:" · ")
+  _ = state.uiLanguage
+  guard let button = statusItem.button else { return }
+  if previousStatus?.label != label || previousStatus?.awake != awake {
+   button.image = label.flatMap { statusBadge(label:$0,awake:awake) } ?? statusIcon(awake:awake)
+   previousStatus = (label,awake)
+  }
+  button.setAccessibilityLabel(title)
  }
 
  private var statusValue: (label:String, description:String)? {
@@ -172,22 +175,33 @@ import SwiftUI
     .units(allowed:[.hours,.minutes],width:.wide).locale(Locale(identifier:state.uiLanguage)))
    return (label,"Codex · \(title) · \(String(format:L("resets in %@"),duration))")
   }
-  return ("\(window.remainingPercent)%","Codex · \(title) · \(String(format:L("%lld%% left"),Int64(window.remainingPercent)))")
+  return ("\(window.remainingPercent)","Codex · \(title) · \(String(format:L("%lld%% left"),Int64(window.remainingPercent)))")
  }
 
- private func statusImage(label: String?, awake: Bool) -> NSImage? {
-  if let label {
-   let renderer = ImageRenderer(content:Text(verbatim:label)
-    .font(.system(size:13,weight:.medium).monospacedDigit())
-    .foregroundStyle(awake ? Color(nsColor:.controlAccentColor) : .black).fixedSize())
-   renderer.scale = statusItem.button?.window?.backingScaleFactor ?? 2
-   let image = renderer.nsImage
-   image?.isTemplate = !awake
-   return image
-  }
+ private func statusBadge(label: String, awake: Bool) -> NSImage? {
+  let foreground = Color.white
+  let accent = Color(nsColor:.systemBlue)
+  let renderer = ImageRenderer(content:
+   HStack(spacing:5) {
+    Image(systemName:"fn")
+     .font(.system(size:15,weight:.regular))
+     .foregroundStyle(awake ? accent : foreground)
+    Text(verbatim:label)
+     .font(.system(size:12,weight:.semibold).monospacedDigit())
+     .foregroundStyle(foreground)
+   }
+   .fixedSize()
+  )
+  renderer.scale = statusItem.button?.window?.backingScaleFactor ?? 2
+  let image = renderer.nsImage
+  image?.isTemplate = !awake
+  return image
+ }
+
+ private func statusIcon(awake: Bool) -> NSImage? {
   guard let symbol = NSImage(systemSymbolName:"fn",accessibilityDescription:nil) else { return nil }
   let size = NSImage.SymbolConfiguration(pointSize:15,weight:.regular)
-  let configuration = awake ? size.applying(.init(paletteColors:[.controlAccentColor])) : size
+  let configuration = awake ? size.applying(.init(paletteColors:[.systemBlue])) : size
   let image = symbol.withSymbolConfiguration(configuration) ?? symbol
   image.isTemplate = !awake
   return image

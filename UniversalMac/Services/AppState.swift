@@ -85,6 +85,26 @@ import OSLog
 
  }
  private nonisolated static let standardFnotaID = "local.safarilocalru.UniversalMac"
+ static func importStandardFeatureSettings() {
+  let destination = UserDefaults.standard
+  let migrationKey = "importedStandardFeatureSettingsV1"
+  guard !destination.bool(forKey:migrationKey) else { return }
+  defer { destination.set(true,forKey:migrationKey) }
+  guard let source = UserDefaults(suiteName:standardFnotaID) else { return }
+
+  let keys = ["speechModelID","autoSwitchKeyboardLayout"] + ConfigurableShortcut.allCases.map(\.preferenceKey)
+  for key in keys where destination.object(forKey:key) == nil {
+   if let value = source.object(forKey:key) { destination.set(value,forKey:key) }
+  }
+  guard destination.object(forKey:"translationFolder") == nil,
+        let primary = source.url(forKey:"translationFolder"),
+        (try? TranslationModels.inspect(primary)) != nil else { return }
+  let extra = source.stringArray(forKey:"translationExtraFolders") ?? []
+  let validExtra = extra.filter { (try? TranslationModels.inspect(URL(fileURLWithPath:$0))) != nil }
+  guard extra.count == validExtra.count else { return }
+  destination.set(primary,forKey:"translationFolder")
+  destination.set(validExtra,forKey:"translationExtraFolders")
+ }
  private var standardFnotaRunning = false
  private var editionObservers:[NSObjectProtocol] = []
  private var servicesStarted = false
