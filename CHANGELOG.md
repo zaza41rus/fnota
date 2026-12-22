@@ -1,5 +1,9 @@
 # Changelog
 
+## fnota 0.1.2
+
+- Updated the application and Settings icons with the final transparent fn artwork for light and dark appearances.
+
 ## fnota 0.1.1
 
 - Centered the fn glyph inside the viewfinder frame using transparent vector artwork for Settings and the application icon.
