@@ -153,3 +153,19 @@ void UMDestroyLiveSpeech(void *handle) {
  if (session->recognizer) SherpaOnnxDestroyOnlineRecognizer(session->recognizer);
  free(session);
 }
+
+void UMEndLiveStream(void *handle) {
+ UMLiveSpeechSession *session = handle;
+ if (session && session->stream) {
+  SherpaOnnxDestroyOnlineStream(session->stream);
+  session->stream = NULL;
+ }
+}
+
+int UMRestartLiveSpeech(void *handle) {
+ UMLiveSpeechSession *session = handle;
+ if (!session || !session->recognizer) return 0;
+ if (session->stream) SherpaOnnxDestroyOnlineStream(session->stream);
+ session->stream = SherpaOnnxCreateOnlineStream(session->recognizer);
+ return session->stream != NULL;
+}

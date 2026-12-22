@@ -6,17 +6,24 @@ import CryptoKit
  var active=false
  var message=""
  private let uid=getuid()
- private var leaseURL:URL { URL(fileURLWithPath:"/private/var/run/fnota-lid-\(uid)/lease.json") }
+ private var leaseURL:URL { URL(fileURLWithPath:"/private/var/run/fnota-lid-\(uid)/codex-stats-lease.json") }
  private var statusURL:URL { URL(fileURLWithPath:"/private/var/run/fnota-lid-status-\(uid).json") }
  var installed:Bool {
   guard let a=try? FileManager.default.attributesOfItem(atPath:"/Library/PrivilegedHelperTools/local.fnota.lid") else { return false }
-  return (a[.ownerAccountID] as? NSNumber)?.intValue==0 && ((a[.posixPermissions] as? NSNumber)?.intValue ?? 0)&0o022==0
+  guard (a[.ownerAccountID] as? NSNumber)?.intValue==0,((a[.posixPermissions] as? NSNumber)?.intValue ?? 0)&0o022==0,
+        let data=try? Data(contentsOf:URL(fileURLWithPath:"/Library/LaunchDaemons/local.fnota.lid.plist")),
+        let plist=(try? PropertyListSerialization.propertyList(from:data,options:[],format:nil)) as? [String:Any],
+        let environment=plist["EnvironmentVariables"] as? [String:String] else { return false }
+  return environment["FNOTA_SHARED_LID_HELPER"]=="3"
  }
  private func save(_ value:Bool) { enabled=value;UserDefaults.standard.set(value,forKey:"closedLidEnabled") }
+ private var inactiveWritten = false
  func request(_ awake:Bool,remaining:TimeInterval?=nil) {
+  if awake && !enabled && inactiveWritten { return }
+  if enabled && awake { inactiveWritten = false }
   guard installed else { active=false;return }
   let data=try? JSONSerialization.data(withJSONObject:["pid":getpid(),"expires":Date().timeIntervalSince1970+min(8,max(0,remaining ?? 8)),"active":enabled && awake])
-  do { if let data { try data.write(to:leaseURL,options:.atomic) } }
+  do { if let data { try data.write(to:leaseURL,options:.atomic); inactiveWritten = !enabled || !awake } }
   catch { active=false;message=L("Closed-lid helper is unavailable. Reinstall it from this option.");return }
   if let data=try? Data(contentsOf:statusURL),let status=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let updated=status["updated"] as? Double,Date().timeIntervalSince1970-updated<8 {
    active=(status["active"] as? Bool ?? false) && enabled && awake
@@ -53,7 +60,7 @@ import CryptoKit
    do {
     guard let source=Bundle.main.url(forResource:"fnota-lid-helper",withExtension:nil) else { throw AppFailure.message("Closed-lid helper is missing from the application") }
     let digest=SHA256.hash(data:try Data(contentsOf:source)).map{String(format:"%02x",$0)}.joined()
-    let plist:[String:Any]=["Label":"local.fnota.lid","ProgramArguments":["/Library/PrivilegedHelperTools/local.fnota.lid",String(uid)],"RunAtLoad":true,"KeepAlive":true,"ThrottleInterval":5,"ProcessType":"Background"]
+    let plist:[String:Any]=["Label":"local.fnota.lid","ProgramArguments":["/Library/PrivilegedHelperTools/local.fnota.lid",String(uid)],"RunAtLoad":true,"KeepAlive":true,"ThrottleInterval":5,"ProcessType":"Background","EnvironmentVariables":["FNOTA_SHARED_LID_HELPER":"3"]]
     let encoded=try PropertyListSerialization.data(fromPropertyList:plist,format:.xml,options:0).base64EncodedString()
     func quote(_ s:String)->String { "'"+s.replacingOccurrences(of:"'",with:"'\\''")+"'" }
     let command="""

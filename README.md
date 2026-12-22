@@ -4,7 +4,11 @@
 
 fnota is a free, open-source macOS menu bar app for **automatic keyboard layout correction**, on-device dictation, and browser translation. It can also temporarily keep your Mac awake.
 
-**Requires Apple Silicon (M1 or later) and macOS 27 or later.** [Download the preview](https://github.com/zaza41rus/fnota/releases) · [Build from source](BUILD.md) · [Changelog](CHANGELOG.md)
+**Requires Apple Silicon (M1 or later) and macOS 27 or later.** [Download fnota for Mac](https://github.com/zaza41rus/fnota/releases/latest/download/fnota-arm64.zip) · [Build from source](BUILD.md) · [Changelog](CHANGELOG.md)
+
+## Menu bar
+
+The menu bar shows **fn** or the remaining Codex limit when available. Blue means Keep awake is on. Quit earlier versions before opening fnota. If you use the optional closed-lid feature, re-enable it in Settings to update the helper.
 
 ## Automatic keyboard layout correction
 
@@ -16,7 +20,7 @@ fnota can correct words typed in the wrong keyboard layout and switch to the int
 
 Grant Accessibility access. If keyboard monitoring is unavailable, check Input Monitoring and reopen fnota. The switcher skips secure input and certain apps. Names, short words, custom layouts, and unusual text fields may behave differently. Coverage across all apps and language pairs remains unverified.
 
-You can also find these instructions in **Settings → About fnota** in the current preview.
+You can also find these instructions in **Settings → About fnota**.
 
 ## Other features
 
@@ -39,7 +43,7 @@ Install compatible models in fnota before using dictation or translation. Choose
 
 ## Installation and source code
 
-Download the ZIP from [Releases](https://github.com/zaza41rus/fnota/releases), unzip it, and move `fnota.app` to **Applications**. Each preview includes installation instructions and a SHA-256 checksum. The app is ad hoc signed and has no Apple notarization. Gatekeeper may block it on another Mac.
+Download the ZIP from [Releases](https://github.com/zaza41rus/fnota/releases), unzip it, and move `fnota.app` to **Applications**. Each release includes installation instructions and a SHA-256 checksum. The app is ad hoc signed and has no Apple notarization. Gatekeeper may block it on another Mac.
 
 To get the source, choose **Code → Download ZIP** or run `git clone https://github.com/zaza41rus/fnota.git`. Use **Fork** to start your own version. For bug reports, include your macOS version, the affected app, and steps to reproduce. Use sample text and remove personal data from logs.
 

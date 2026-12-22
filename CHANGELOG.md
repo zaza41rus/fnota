@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## fnota 0.1.0
+
+- Added Codex limits and a compact Keep awake indicator.
+- Updated the light and dark app icons and recording wave.
+- Improved live dictation targeting and isolated recognition and translation in separate processes.
+
 
 - Added Parakeet Ultra as a downloadable local model for multilingual dictation after recording.
 

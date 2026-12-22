@@ -11,7 +11,6 @@ guard let uid=UInt32(args[1]),uid>=501 else { exit(64) }
 let directory="/private/var/run/fnota-lid-\(uid)"
 let journal="/private/var/db/fnota-lid-state"
 let statusFile="\(directory)/status.json"
-let leaseFile="\(directory)/lease.json"
 let fm=FileManager.default
 umask(0o077)
 if mkdir(directory,0o700) != 0 && errno != EEXIST { exit(1) }
@@ -40,23 +39,23 @@ func writeStatus(_ active:Bool,_ error:String="") {
  let path="/private/var/run/fnota-lid-status-\(uid).json"
  try? data.write(to:URL(fileURLWithPath:path),options:.atomic);chmod(path,0o644)
 }
-func readLease() -> LidLease? {
+func readLease(_ leaseFile:String) -> LidLease? {
  let fd=open(leaseFile,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);guard fd>=0 else { return nil };defer { close(fd) }
  var st=stat();guard fstat(fd,&st)==0,st.st_uid==uid,(st.st_mode&S_IFMT)==S_IFREG,st.st_size>0,st.st_size<=1024 else { return nil }
  var bytes=[UInt8](repeating:0,count:1024);let count=read(fd,&bytes,1024);guard count>0 else { return nil }
  return try? JSONDecoder().decode(LidLease.self,from:Data(bytes.prefix(count)))
 }
-func validClient(_ pid:Int32) -> Bool {
+func validClient(_ pid:Int32,identifier:String,path:String) -> Bool {
  var code:SecCode?
  guard SecCodeCopyGuestWithAttributes(nil,[kSecGuestAttributePid:pid] as CFDictionary,[],&code)==errSecSuccess,let code else { return false }
  var requirement:SecRequirement?
- guard SecRequirementCreateWithString("identifier \"local.safarilocalru.UniversalMac\"" as CFString,[],&requirement)==errSecSuccess,let requirement,
+ guard SecRequirementCreateWithString("identifier \"\(identifier)\"" as CFString,[],&requirement)==errSecSuccess,let requirement,
        SecCodeCheckValidity(code,[],requirement)==errSecSuccess else { return false }
  var staticCode:SecStaticCode?
  guard SecCodeCopyStaticCode(code,[],&staticCode)==errSecSuccess,let staticCode else { return false }
  var info:CFDictionary?
  guard SecCodeCopySigningInformation(staticCode,[],&info)==errSecSuccess,let dict=info as? [String:Any],let url=dict[kSecCodeInfoMainExecutable as String] as? URL else { return false }
- return url.resolvingSymlinksInPath().path=="/Applications/fnota.app/Contents/MacOS/UniversalMac"
+ return url.resolvingSymlinksInPath().path==path
 }
 func safeConditions() -> Bool {
  if [.serious,.critical].contains(ProcessInfo.processInfo.thermalState) { return false }
@@ -80,8 +79,17 @@ signals.setEventHandler { if session.restore() { writeStatus(false);exit(0) } el
 let timer=DispatchSource.makeTimerSource(queue:.main)
 timer.schedule(deadline:.now(),repeating:2)
 timer.setEventHandler {
- let lease=readLease()
- let requested=lease.map { $0.valid(now:Date().timeIntervalSince1970,processIsValid:validClient($0.pid)) } ?? false
+ let clients = [
+  ("lease.json","local.safarilocalru.UniversalMac","/Applications/fnota.app/Contents/MacOS/UniversalMac"),
+  ("codex-stats-lease.json","local.safarilocalru.UniversalMac.CodexStats","/Applications/fnota.app/Contents/MacOS/FnotaCodexStats"),
+  ("codex-stats-lease.json","local.safarilocalru.UniversalMac.CodexStats","/Applications/fnota+.app/Contents/MacOS/FnotaCodexStats"),
+  ("codex-stats-lease.json","local.safarilocalru.UniversalMac.CodexStats","/Applications/fnota + Codex Stats.app/Contents/MacOS/FnotaCodexStats")
+ ]
+ let now=Date().timeIntervalSince1970
+ let requested=clients.contains { file,identifier,path in
+  guard let lease=readLease("\(directory)/\(file)") else { return false }
+  return lease.valid(now:now,processIsValid:validClient(lease.pid,identifier:identifier,path:path))
+ }
  if requested && safeConditions() {
   if let error=session.enable() { writeStatus(false,error);return }
   writeStatus(true)

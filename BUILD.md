@@ -15,9 +15,9 @@ Place these arm64 artifacts under `UniversalMac/Vendor`. The Xcode project and p
 A fresh clone requires you to prepare these libraries. With CMake and Ninja installed, run `bash UniversalMac/script/build_sherpa_gigaam.sh` to build the pinned sherpa-onnx revision and stage it with ONNX Runtime. Check custom library load paths with `otool -L`. The build script updates the CTranslate2 install name to point inside the app bundle.
 
 ```sh
-bash UniversalMac/script/build_and_run.sh --build-only
+FNOTA_CONFIGURATION=Release bash UniversalMac/script/build_and_run.sh --build-only
 ```
 
-The script creates an ad hoc signed app at `UniversalMac/dist.noindex/fnota.app`. To build a local disk image, run `bash UniversalMac/script/package_release.sh`. Install models separately in fnota. Keep the native library and model license notices when redistributing them.
+The script creates an ad hoc signed app at `UniversalMac/dist.noindex/fnota.app`. To build a ZIP archive, run `bash UniversalMac/script/package_release.sh`. Install models separately in fnota. Keep the native library and model license notices when redistributing them.
 
 The main build entry point is `UniversalMac/UniversalMac.xcodeproj`. Some development notes and tests in the source tree refer to historical model paths.

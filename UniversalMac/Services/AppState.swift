@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import ApplicationServices
+import OSLog
 @MainActor @Observable final class AppState {
  let models:ModelStore
  var sleep = SleepController()
@@ -12,6 +13,7 @@ import ApplicationServices
  private var liveID:UUID?
  private var liveInsertedCount = 0
  private var liveInsertionBlocked = false
+ private var liveInsertionUnconfirmed = false
  private var livePendingWords:[String] = []
  private var liveInsertionTask:Task<Void,Never>?
  private var batchModelFolder:URL?
@@ -19,7 +21,7 @@ import ApplicationServices
  let secondTranslator=LocalTranslationEngine()
  var uiLanguage=UserDefaults.standard.string(forKey:"uiLanguage") ?? "en" { didSet { UserDefaults.standard.set(uiLanguage,forKey:"uiLanguage") } }
  var voiceEnabled:Bool { models.installed }
- var translationEnabled:Bool { !translationFolders.isEmpty && translationFolders.allSatisfy { (try? TranslationModels.inspect($0)) != nil } }
+ var translationEnabled:Bool { !translationFolders.isEmpty && translationFolders.allSatisfy { (try? TranslationModels.inspect($0,calculateSize:false)) != nil } }
  var settingsPage="speech"
  private var lastAvailability:(Bool,Bool)?
  var extraTranslationFolders:[URL]=[]
@@ -43,7 +45,7 @@ import ApplicationServices
  func refreshKeyboardLayoutSwitcher() {
   keyboardLayoutNames = LayoutSwitcher.automaticPair(from:LayoutSwitcher.installedLayouts()).map(LayoutSwitcher.sourceName)
   keyboardLayoutSwitcherPausedForRuSwitcher = autoSwitchKeyboardLayout && keyboardLayoutSwitcher.isRuSwitcherRunning
-  if autoSwitchKeyboardLayout && !keyboardLayoutSwitcherPausedForRuSwitcher && AXIsProcessTrusted() { keyboardLayoutSwitcher.start() }
+  if !standardFnotaRunning && autoSwitchKeyboardLayout && !keyboardLayoutSwitcherPausedForRuSwitcher && AXIsProcessTrusted() { keyboardLayoutSwitcher.start() }
   else { keyboardLayoutSwitcher.stop() }
   keyboardLayoutSwitcherRunning = keyboardLayoutSwitcher.isRunning
  }
@@ -53,12 +55,18 @@ import ApplicationServices
  var startingRecording = false
  private var voiceHeld = false
  private var heldSession = false
+ private var dictationReleasedAt:TimeInterval?
+ private var liveCaptureRunning = false
+ private let dictationLog = Logger(subsystem:"local.safarilocalru.UniversalMac.CodexStats",category:"DictationTiming")
+ private var captureStartedAt:TimeInterval?
  private var translating = false
  var recording = false
  var processing = false
- var result = ""
  var message = "Ready"
  var shortcutErrors:[String] = []
+ private(set) var customShortcuts = Dictionary(uniqueKeysWithValues:ConfigurableShortcut.allCases.map {
+  ($0,ShortcutBinding.load($0.preferenceKey,default:$0.defaultBinding))
+ })
  var loginEnabled = false
  var loginNeedsApproval = false
  private var lastAXTrusted = AXIsProcessTrusted()
@@ -71,11 +79,42 @@ import ApplicationServices
   if let saved,(try? TranslationModels.inspect(saved)) != nil { translationFolder=saved }
   else { translationFolder=nil }
   let extraPaths=UserDefaults.standard.stringArray(forKey:"translationExtraFolders") ?? []
-  extraTranslationFolders=extraPaths.map { URL(fileURLWithPath:$0) }.filter { (try? TranslationModels.inspect($0)) != nil }
+  extraTranslationFolders=extraPaths.map { URL(fileURLWithPath:$0) }.filter { (try? TranslationModels.inspect($0,calculateSize:false)) != nil }
   if extraTranslationFolders.count != extraPaths.count { translationFolder=nil;extraTranslationFolders=[] }
 
  }
+ private nonisolated static let standardFnotaID = "local.safarilocalru.UniversalMac"
+ static func importStandardFeatureSettings() {
+  let destination = UserDefaults.standard
+  let migrationKey = "importedStandardFeatureSettingsV1"
+  guard !destination.bool(forKey:migrationKey) else { return }
+  defer { destination.set(true,forKey:migrationKey) }
+  guard let source = UserDefaults(suiteName:standardFnotaID) else { return }
+
+  let keys = ["speechModelID","autoSwitchKeyboardLayout"] + ConfigurableShortcut.allCases.map(\.preferenceKey)
+  for key in keys where destination.object(forKey:key) == nil {
+   if let value = source.object(forKey:key) { destination.set(value,forKey:key) }
+  }
+  guard destination.object(forKey:"translationFolder") == nil,
+        let primary = source.url(forKey:"translationFolder"),
+        (try? TranslationModels.inspect(primary)) != nil else { return }
+  let extra = source.stringArray(forKey:"translationExtraFolders") ?? []
+  let validExtra = extra.filter { (try? TranslationModels.inspect(URL(fileURLWithPath:$0))) != nil }
+  guard extra.count == validExtra.count else { return }
+  destination.set(primary,forKey:"translationFolder")
+  destination.set(validExtra,forKey:"translationExtraFolders")
+ }
+ private var standardFnotaRunning = false
+ private var editionObservers:[NSObjectProtocol] = []
  private var servicesStarted = false
+
+ private func refreshShortcutOwnership() {
+  let running = !NSRunningApplication.runningApplications(withBundleIdentifier:Self.standardFnotaID).isEmpty
+  guard running != standardFnotaRunning else { return }
+  standardFnotaRunning = running
+  reconnectShortcuts()
+  refreshKeyboardLayoutSwitcher()
+ }
  func startServices() {
   guard !servicesStarted else { return };servicesStarted = true
   if UserDefaults.standard.bool(forKey:"keepAwakeEnabled") { sleep.start() }
@@ -87,15 +126,33 @@ import ApplicationServices
      self.voiceHeld = down
      if down { self.heldSession = true; Task { await self.beginRecording() } }
      else if self.heldSession {
-      self.overlay.hideRecording()
+      if self.dictationReleasedAt == nil {
+       self.dictationReleasedAt = ProcessInfo.processInfo.systemUptime
+      }
+      self.overlay.finishRecording()
+      if self.startingRecording { self.stopLiveCapture() }
       if self.recording { Task { await self.toggleRecording() } }
      }
     } else if down { self.heldSession = false; Task { await self.toggleRecording() } }
    }
    if id == 2,down,self.translationEnabled { self.translateContext() }
+   if down {
+    switch self.shortcuts.configurableAction(for:id) {
+    case .awake: self.setAwake(!self.sleep.enabled)
+    case .keyboardLayout: self.autoSwitchKeyboardLayout.toggle()
+    case nil: break
+    }
+   }
   }
+  standardFnotaRunning = !NSRunningApplication.runningApplications(withBundleIdentifier:Self.standardFnotaID).isEmpty
   reconnectShortcuts()
   refreshSystemState()
+  editionObservers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map { name in
+   NSWorkspace.shared.notificationCenter.addObserver(forName:name,object:nil,queue:.main) { [weak self] event in
+    guard (event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Self.standardFnotaID else { return }
+    Task { @MainActor in self?.refreshShortcutOwnership() }
+   }
+  }
   layoutAppObservers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map { notification in
    NSWorkspace.shared.notificationCenter.addObserver(forName:notification,object:nil,queue:.main) { [weak self] event in
     guard (event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == "com.ruswitcher.app" else { return }
@@ -109,32 +166,58 @@ import ApplicationServices
    }
   }
  }
+ func setAwake(_ enabled:Bool) {
+  if enabled { sleep.clearApplication();sleep.setDuration(121) }
+  else { sleep.stop() }
+ }
+
+ func setShortcut(_ binding:ShortcutBinding,for action:ConfigurableShortcut)->Bool {
+  guard !standardFnotaRunning else { return false }
+  if let current = customShortcuts[action],current.keyCode == binding.keyCode,current.modifiers == binding.modifiers { return true }
+  guard shortcuts.register(binding,for:action) else { return false }
+  customShortcuts[action] = binding
+  binding.save(action.preferenceKey)
+  return true
+ }
+
  func refreshSystemState() {
   refreshKeyboardLayoutSwitcher()
-  permissions.refresh(voice:voiceEnabled,translation:translationEnabled)
+  let voice = voiceEnabled, translation = translationEnabled
+  permissions.refresh(voice:voice,translation:translation)
   let status=SMAppService.mainApp.status
   loginEnabled = status == .enabled || status == .requiresApproval
   loginNeedsApproval = status == .requiresApproval
   let trusted=AXIsProcessTrusted()
-  if !recording,!startingRecording,!processing,(trusted != lastAXTrusted || (trusted && !shortcutErrors.isEmpty) || lastAvailability?.0 != voiceEnabled || lastAvailability?.1 != translationEnabled) {
+  if !recording,!startingRecording,!processing,(trusted != lastAXTrusted || (trusted && !shortcutErrors.isEmpty) || lastAvailability?.0 != voice || lastAvailability?.1 != translation) {
    lastAXTrusted=trusted;reconnectShortcuts()
   }
  }
  func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
  func reconnectShortcuts() {
   lastAvailability=(voiceEnabled,translationEnabled)
-  shortcutErrors=shortcuts.register(voice:voiceBinding,translation:translationBinding,voiceEnabled:voiceEnabled,translationEnabled:translationEnabled)
+  if standardFnotaRunning {
+   shortcuts.unregister()
+   shortcutErrors=[]
+   return
+  }
+  shortcutErrors=shortcuts.register(voice:voiceBinding,translation:translationBinding,voiceEnabled:voiceEnabled,translationEnabled:translationEnabled,custom:customShortcuts)
  }
  func beginRecording() async {
-  guard voiceEnabled else { return }
-  if translating { translationTask?.cancel(); await translationTask?.value }
   if heldSession && !voiceHeld { return }
   guard !recording,!startingRecording,!processing else { return }
   guard models.installed else { message = "Install a dictation model in Settings → Models"; overlay.show(message); return }
   startingRecording = true
+  dictationReleasedAt = nil
+  captureStartedAt = nil
+  let requestedAt = ProcessInfo.processInfo.systemUptime
+  defer { startingRecording = false }
+  if translating { translationTask?.cancel(); await translationTask?.value }
+  guard dictationReleasedAt == nil else { return }
   let model = models.selected
   let folder = models.folder(model)
   await bridge.prepareDictationTarget(live:model.dictationMode == .live)
+  guard dictationReleasedAt == nil else { return }
+  overlay.showPreparingRecording { [weak bridge] in bridge?.dictationWindowFrame() }
   let level:@Sendable (Float)->Void = { [weak overlay] level in
    Task { @MainActor in overlay?.updateRecordingLevel(level) }
   }
@@ -148,35 +231,45 @@ import ApplicationServices
      }
     }
     let ready = live.prepare(model:model,folder:folder)
-    if heldSession && !voiceHeld { startingRecording = false; return }
     liveID = id
     liveInsertedCount = 0
     liveInsertionBlocked = false
+    liveInsertionUnconfirmed = false
     livePendingWords = []
     try await audio.start(live:live,level:level)
-    showDictationGlow()
+    liveCaptureRunning = true
+    captureDidStart(requestedAt:requestedAt,live:true)
+    if dictationReleasedAt != nil { stopLiveCapture() }
     do {
      for try await _ in ready {}
     } catch {
-     audio.stopCapture()
+     stopLiveCapture()
      throw error
     }
     liveSpeech = live
    } else {
     try await audio.start(level:level)
-    showDictationGlow()
+    captureDidStart(requestedAt:requestedAt,live:false)
     batchModelFolder = folder
    }
    recording = true; startingRecording = false
    message = liveSpeech != nil ? "Listening and inserting…" : heldSession ? "Recording · release \(voiceBinding.label) to insert text" : "Recording · press \(voiceBinding.label) to stop"
    overlay.show(message,persistent:true)
-   if heldSession && !voiceHeld { await toggleRecording() }
-  } catch { liveID = nil; startingRecording = false; overlay.hideRecording(); message = error.localizedDescription; overlay.show(message) }
+   if dictationReleasedAt != nil || (heldSession && !voiceHeld) { await toggleRecording() }
+  } catch {
+   liveID = nil
+   captureStartedAt = nil
+   overlay.hideRecording()
+   message = error.localizedDescription
+   overlay.show(message)
+  }
  }
  func toggleRecording() async {
   guard !processing else { return }
   if recording {
-   overlay.hideRecording()
+   overlay.finishRecording()
+   let stoppedAt = dictationReleasedAt ?? ProcessInfo.processInfo.systemUptime
+   defer { dictationLog.info("Stop to final result: \(Int((ProcessInfo.processInfo.systemUptime - stoppedAt) * 1000), privacy: .public) ms") }
    if let live = liveSpeech {
     await finishLiveDictation(live)
     return
@@ -186,13 +279,15 @@ import ApplicationServices
     let file = try audio.stop(); defer { try? FileManager.default.removeItem(at:file) }
     guard let folder = batchModelFolder else { throw AppFailure.message("Recording has not started") }
     let text = try await speech.transcribe(file:file,modelFolder:folder)
-    if !text.isEmpty { result += (result.isEmpty || result.last?.isWhitespace == true ? "" : " ") + text }
     if text.isEmpty { message = "No speech detected" }
     else {
      let insertion = bridge.dictationText(text)
      NSPasteboard.general.clearContents();NSPasteboard.general.setString(insertion,forType:.string)
-     if bridge.insert(insertion,pasteFallback:true) { message = "Text inserted and copied" }
-     else { message = "Text copied: \(bridge.failureReason). Paste with ⌘V" }
+     switch await bridge.pasteFinal(insertion) {
+     case .inserted: message = "Text inserted and copied"
+     case .deferred: message = "Text copied: \(bridge.failureReason). Paste with ⌘V"
+     case .unconfirmed: message = "Check insertion before pasting. Text copied."
+     }
     }
     overlay.show(message)
    } catch { message = error.localizedDescription; overlay.show(message) }
@@ -201,25 +296,48 @@ import ApplicationServices
   } else { heldSession = false; await beginRecording() }
  }
 
- private func showDictationGlow() {
-  guard !heldSession || voiceHeld else { return }
+ private func captureDidStart(requestedAt:TimeInterval,live:Bool) {
+  let now = ProcessInfo.processInfo.systemUptime
+  captureStartedAt = now
+  dictationLog.info("Request to capture start (live: \(live, privacy: .public)): \(Int((now - requestedAt) * 1000), privacy: .public) ms")
+  guard dictationReleasedAt == nil, !heldSession || voiceHeld else { return }
   overlay.showRecording { [weak bridge] in bridge?.dictationWindowFrame() }
  }
 
+ private func stopLiveCapture() {
+  guard liveCaptureRunning else { return }
+  audio.stopCapture()
+  liveCaptureRunning = false
+ }
+
  private func queueLiveWords(_ words:[String]) {
-  guard !liveInsertionBlocked,words.count > livePendingWords.count else { return }
-  livePendingWords = words
+  guard !liveInsertionBlocked else { return }
+  if words.count > livePendingWords.count { livePendingWords = words }
+  guard livePendingWords.count > liveInsertedCount else { return }
   guard liveInsertionTask == nil else { return }
   liveInsertionTask = Task {
    defer { liveInsertionTask = nil }
-   while !liveInsertionBlocked,liveInsertedCount < livePendingWords.count {
+   var deferredAttempts = 0
+   while !liveInsertionBlocked,livePendingWords.count > liveInsertedCount {
     let words = livePendingWords
     let text = words.dropFirst(liveInsertedCount).joined(separator:" ")
-    if await bridge.insertLiveDictation(text,continuation:liveInsertedCount > 0) {
+    switch await bridge.insertLiveDictation(text,continuation:liveInsertedCount > 0) {
+    case .inserted:
+     if liveInsertedCount == 0,let captureStartedAt {
+      dictationLog.info("Capture start to first live insertion: \(Int((ProcessInfo.processInfo.systemUptime - captureStartedAt) * 1000), privacy: .public) ms")
+     }
      liveInsertedCount = words.count
-    } else {
+     deferredAttempts = 0
+    case .deferred:
+     deferredAttempts += 1
+     if deferredAttempts >= 3 {
+      if livePendingWords.count > words.count { deferredAttempts = 0 }
+      else { return }
+     }
+     try? await Task.sleep(for:.milliseconds(300))
+    case .unconfirmed:
      liveInsertionBlocked = true
-     if recording { overlay.show("Live insertion unavailable in this field",persistent:true) }
+     liveInsertionUnconfirmed = true
     }
    }
   }
@@ -229,20 +347,36 @@ import ApplicationServices
   recording = false
   processing = true
   liveID = nil
-  audio.stopCapture()
+  stopLiveCapture()
   overlay.show("Finishing dictation…",persistent:true)
   let words = await live.finish()
   queueLiveWords(words)
   await liveInsertionTask?.value
   let text = words.joined(separator:" ")
-  if !text.isEmpty { result += (result.isEmpty || result.last?.isWhitespace == true ? "" : " ") + text }
   let remaining = words.dropFirst(liveInsertedCount).joined(separator:" ")
+  livePendingWords = []
+  var pastedRemaining = false
   if !text.isEmpty {
    NSPasteboard.general.clearContents()
-   let clipboard = remaining.isEmpty ? text : (liveInsertedCount > 0 ? " " : "") + remaining
+   let clipboard = remaining.isEmpty ? text : liveInsertedCount > 0 ? " " + remaining : bridge.dictationText(remaining)
    NSPasteboard.general.setString(clipboard,forType:.string)
+   if !remaining.isEmpty,!liveInsertionUnconfirmed {
+    switch await bridge.pasteFinal(clipboard) {
+    case .inserted: pastedRemaining = true
+    case .deferred: break
+    case .unconfirmed: liveInsertionUnconfirmed = true
+    }
+   }
   }
-  message = text.isEmpty ? "No speech detected" : remaining.isEmpty ? "Text inserted and copied" : "Remaining dictation copied. Paste with ⌘V."
+  message = text.isEmpty ? "No speech detected" : remaining.isEmpty || pastedRemaining ? "Text inserted and copied" : "Remaining dictation copied. Paste with ⌘V."
+  if bridge.sentWithoutReadback && !text.isEmpty {
+   NSPasteboard.general.clearContents()
+   NSPasteboard.general.setString(text,forType:.string)
+   message = "Check insertion. Full dictation copied."
+  } else if liveInsertionUnconfirmed {
+   message = "Check insertion before pasting. Unconfirmed words copied."
+  }
+  if live.interrupted { message = "Recognition stopped. Only words recognized before the interruption were recovered." }
   liveSpeech = nil
   processing = false
   overlay.show(message)

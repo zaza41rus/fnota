@@ -1,19 +1,100 @@
 import AppKit
 import ApplicationServices
+import Carbon
+import OSLog
 @MainActor final class SelectionBridge {
+ var closeStatusPopover: (() -> Bool)?
  private var previousApplication:NSRunningApplication?
  private var activationObserver:NSObjectProtocol?
+ private let pasteLog = Logger(subsystem:"local.safarilocalru.UniversalMac.CodexStats",category:"DictationPaste")
+ private struct PanelClick {
+  let point:CGPoint
+  let owner:pid_t
+  let window:Int
+  let front:pid_t?
+ }
+ private var mouseMonitor:Any?
+ private var clickedPanel:PanelClick?
+ private var directPanel:PanelClick?
+
  init() {
+  mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.otherMouseDown]) { [weak self] event in
+   MainActor.assumeIsolated {
+    guard let self else { return }
+    self.clickedPanel = nil
+    guard event.type == .leftMouseDown,let point = event.cgEvent?.location else { return }
+    self.clickedPanel = self.panelAt(point)
+   }
+  }
   if let app=NSWorkspace.shared.frontmostApplication,app.bundleIdentifier != Bundle.main.bundleIdentifier { previousApplication=app }
   activationObserver=NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main) { [weak self] note in
    guard let app=note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
    let id=app.processIdentifier
    Task { @MainActor in
     guard let self,let app=NSRunningApplication(processIdentifier:id),app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+    if self.clickedPanel?.front != id { self.clickedPanel = nil }
     self.previousApplication=app
    }
   }
  }
+ // A floating editor can leave the underlying app and its AX field active.
+ // Only an explicit click in a visible, elevated window can override that field.
+ private func panelAt(_ point:CGPoint)->PanelClick? {
+  let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+  guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else { return nil }
+  for info in windows {
+   guard let layer = info[kCGWindowLayer as String] as? Int,layer > 0,
+         let owner = info[kCGWindowOwnerPID as String] as? Int,
+         owner != Int(ProcessInfo.processInfo.processIdentifier),
+         let number = info[kCGWindowNumber as String] as? Int,
+         let bounds = info[kCGWindowBounds as String] as? [String:Any],
+         let rect = CGRect(dictionaryRepresentation:bounds as CFDictionary),rect.contains(point) else { continue }
+   var hit:AXUIElement?,actual:pid_t = 0
+   guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(point.x),Float(point.y),&hit) == .success,
+         let hit,AXUIElementGetPid(hit,&actual) == .success else { return nil }
+   if actual == pid_t(owner),actual != front {
+    return PanelClick(point:point,owner:actual,window:number,front:front)
+   }
+  }
+  return nil
+ }
+
+ private func clickedEditor(_ click:PanelClick)->AXUIElement? {
+  guard let now = panelAt(click.point),now.window == click.window,now.owner == click.owner,now.front == click.front else { return nil }
+  let root = AXUIElementCreateApplication(click.owner)
+  var budget = 90
+  func find(_ node:AXUIElement,_ depth:Int)->AXUIElement? {
+   guard depth < 14,budget > 0 else { return nil }
+   budget -= 1
+   if isTextInput(node),let origin = position(node) {
+    var sizeValue:CFTypeRef?,size = CGSize.zero
+    if AXUIElementCopyAttributeValue(node,kAXSizeAttribute as CFString,&sizeValue) == .success,
+       let sizeValue,CFGetTypeID(sizeValue) == AXValueGetTypeID(),
+       AXValueGetValue(sizeValue as! AXValue,.cgSize,&size),
+       CGRect(origin:origin,size:size).insetBy(dx:-6,dy:-7).contains(click.point) { return node }
+   }
+   var children:CFTypeRef?
+   let attr = depth == 0 ? kAXWindowsAttribute : kAXChildrenAttribute
+   guard AXUIElementCopyAttributeValue(node,attr as CFString,&children) == .success else { return nil }
+   for child in (children as? [AXUIElement] ?? []).prefix(90) {
+    if let match = find(child,depth+1) { return match }
+   }
+   return nil
+  }
+  return find(root,0)
+ }
+
+ private func validPanel(_ click:PanelClick)->Bool {
+  guard !secureTarget,!invalidated,!IsSecureEventInputEnabled(),
+        clickedPanel?.window == click.window,clickedPanel?.point == click.point,
+        let target,let field = clickedEditor(click),CFEqual(field,target),
+        elementString(field,kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
+        canInsert,let capturedText,attributeText(kAXValueAttribute) == capturedText,
+        let selectionValue else { return false }
+  var range:CFTypeRef?
+  return AXUIElementCopyAttributeValue(field,kAXSelectedTextRangeAttribute as CFString,&range) == .success && range.map { CFEqual($0,selectionValue) } == true
+ }
+
  static func dismissStatusPanels(_ windows:[NSWindow],keyWindow:NSWindow?)->Bool {
   let panelID=NSUserInterfaceItemIdentifier("UniversalMac.StatusPanel")
   let panels=windows.filter { $0.isVisible && $0.identifier==panelID }
@@ -21,8 +102,18 @@ import ApplicationServices
   for panel in panels { panel.orderOut(nil) }
   return hadFocus
  }
+ // Follow the owner of keyboard focus, including nonactivating panels.
+ private func inputApplication()->NSRunningApplication? {
+  let system = AXUIElementCreateSystemWide()
+  var owner:pid_t = 0
+  if let element = axElement(system,kAXFocusedUIElementAttribute) ?? axElement(system,kAXFocusedApplicationAttribute),
+     AXUIElementGetPid(element,&owner) == .success,let app = NSRunningApplication(processIdentifier:owner) {
+   return app
+  }
+  return NSWorkspace.shared.frontmostApplication
+ }
  func prepareDictationTarget(live:Bool = false) async {
-  let panelHadFocus=Self.dismissStatusPanels(NSApp.windows,keyWindow:NSApp.keyWindow)
+  let panelHadFocus=closeStatusPopover?() ?? Self.dismissStatusPanels(NSApp.windows,keyWindow:NSApp.keyWindow)
   // Restore the previous app only when leaving our transient status panel.
   // Fn in Settings keeps that window open and does not activate another app.
   if panelHadFocus,NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier,let previousApplication,!previousApplication.isTerminated {
@@ -32,42 +123,72 @@ import ApplicationServices
     try? await Task.sleep(for:.milliseconds(20))
    }
   }
-  if live,AXIsProcessTrusted(),let app = NSWorkspace.shared.frontmostApplication {
+  if live,AXIsProcessTrusted(),let app = inputApplication() {
    let root = AXUIElementCreateApplication(app.processIdentifier)
-   switch app.bundleIdentifier {
-   case "com.google.Chrome":
-    AXUIElementSetAttributeValue(root,"AXEnhancedUserInterface" as CFString,kCFBooleanTrue)
-   case "com.openai.codex":
-    AXUIElementSetAttributeValue(root,"AXManualAccessibility" as CFString,kCFBooleanTrue)
-   default: break
+   if axElement(root,kAXFocusedUIElementAttribute) == nil {
+    for name in ["AXManualAccessibility","AXEnhancedUserInterface"] {
+     var writable:DarwinBoolean = false
+     if AXUIElementIsAttributeSettable(root,name as CFString,&writable) == .success,writable.boolValue {
+      AXUIElementSetAttributeValue(root,name as CFString,kCFBooleanTrue)
+     }
+    }
    }
   }
-  captureTarget(live:live)
+  captureTarget(live:live,dictating:true)
  }
  private(set) var failureReason = ""
  private func focusedElement(_ appPID:pid_t)->AXUIElement? {
   let app = AXUIElementCreateApplication(appPID)
   let system = AXUIElementCreateSystemWide()
-  for root in liveTarget ? [app,system] : [system,app] {
+  for root in [system,app] {
    var value:CFTypeRef?
    if AXUIElementCopyAttributeValue(root,kAXFocusedUIElementAttribute as CFString,&value) == .success,let value,CFGetTypeID(value) == AXUIElementGetTypeID() {
     let focused = value as! AXUIElement
+    var owner:pid_t = 0
+    guard AXUIElementGetPid(focused,&owner) == .success,owner == appPID else { continue }
     if liveTarget,elementString(focused,kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
        !isTextInput(focused),let editable = axElement(focused,"AXEditableAncestor") { return editable }
+    if liveTarget,elementString(focused,kAXRoleAttribute) == "AXWebArea",
+       elementString(focused,kAXSubroleAttribute) != kAXSecureTextFieldSubrole { continue }
     return focused
    }
   }
   return nil
  }
- private func failed(_ reason:String)->Bool { failureReason=reason;NSLog("UMInsertion blocked: %@",reason);return false }
+ private func failed(_ reason:String)->Bool {
+  failureReason=reason
+  pasteLog.notice("Paste blocked: \(reason, privacy: .public)")
+  return false
+ }
  private var capturedWindowNumber:Int?
  private var secureTarget = false
  private var liveTarget = false
  private func visibleWindows(_ appPID:pid_t)->[[String:Any]] {
   guard let list=CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else { return [] }
-  return list.filter { ($0[kCGWindowOwnerPID as String] as? Int)==Int(appPID) && ($0[kCGWindowLayer as String] as? Int)==0 }
+  return list.filter { info in
+   guard (info[kCGWindowOwnerPID as String] as? Int) == Int(appPID),
+         let layer = info[kCGWindowLayer as String] as? Int,
+         let bounds = info[kCGWindowBounds as String] as? [String:Any],
+         let frame = CGRect(dictionaryRepresentation:bounds as CFDictionary) else { return false }
+   return layer >= 0 && frame.width > 1 && frame.height > 1
+  }
  }
  private func windowNumber(_ appPID:pid_t)->Int? { visibleWindows(appPID).first?[kCGWindowNumber as String] as? Int }
+ private(set) var sentWithoutReadback = false
+ private var capturedAt:TimeInterval = 0
+ private func uninterrupted(_ appPID:pid_t)->Bool {
+  guard inputApplication()?.processIdentifier == appPID else { return false }
+  if let capturedWindow {
+   guard let current = axElement(AXUIElementCreateApplication(appPID),kAXFocusedWindowAttribute),
+         CFEqual(current,capturedWindow) else { return false }
+  } else {
+   guard let number = capturedWindowNumber,number == windowNumber(appPID) else { return false }
+  }
+  let elapsed = ProcessInfo.processInfo.systemUptime - capturedAt
+  return [CGEventType.leftMouseDown,.rightMouseDown,.keyDown].allSatisfy {
+   CGEventSource.secondsSinceLastEventType(.hidSystemState,eventType:$0) >= elapsed
+  }
+ }
  private var capturedWindow:AXUIElement?
  private var capturedIdentifier:String?
  private var capturedPosition:CGPoint?
@@ -76,22 +197,35 @@ import ApplicationServices
  private var pid: pid_t?
  private var selectionValue:CFTypeRef?
  private var capturedText:String?
- private var lastVoiceTarget:AXUIElement?
- private var lastVoiceText:String?
- func captureTarget(live:Bool = false) {
+ func captureTarget(live:Bool = false,dictating:Bool = false) {
+  directPanel = nil
+  sentWithoutReadback = false
+  initialFront = NSWorkspace.shared.frontmostApplication?.processIdentifier
+  invalidated = false
+  capturedAt = ProcessInfo.processInfo.systemUptime
   liveTarget = live
   target = nil; pid = nil; selectionValue = nil; capturedText = nil
   failureReason = "";capturedWindow=nil;capturedWindowNumber=nil;secureTarget=false;capturedIdentifier=nil;capturedPosition=nil;capturedRole=nil
   guard AXIsProcessTrusted() else { _ = failed("Accessibility permission missing");return }
-  guard let app = NSWorkspace.shared.frontmostApplication,app.bundleIdentifier != Bundle.main.bundleIdentifier else { _ = failed("Focus is still in fnota");return }
+  if dictating,let click = clickedPanel,click.front == initialFront,
+     let now = panelAt(click.point),now.window == click.window,now.owner == click.owner {
+   directPanel = click
+   guard let field = clickedEditor(click) else { _ = failed("Floating input cannot be verified");return }
+   rememberField(field,owner:click.owner)
+   return
+  }
+  guard let app = inputApplication(),app.bundleIdentifier != Bundle.main.bundleIdentifier else { _ = failed("Focus is still in fnota");return }
   pid=app.processIdentifier;capturedWindowNumber=windowNumber(app.processIdentifier)
   var window:CFTypeRef?
   AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier),kAXFocusedWindowAttribute as CFString,&window)
-  if let window,CFGetTypeID(window)==AXUIElementGetTypeID() { capturedWindow=window as! AXUIElement }
+  if let window,CFGetTypeID(window)==AXUIElementGetTypeID() { capturedWindow=(window as! AXUIElement) }
   guard let focused = focusedElement(app.processIdentifier) else { failureReason="Application does not expose its field; using system paste";return }
+  rememberField(focused,owner:app.processIdentifier)
+ }
+ private func rememberField(_ focused:AXUIElement,owner:pid_t) {
   var subrole:CFTypeRef?; AXUIElementCopyAttributeValue(focused,kAXSubroleAttribute as CFString,&subrole)
   guard subrole as? String != kAXSecureTextFieldSubrole else { secureTarget=true;_ = failed("Secure field");return }
-  target = focused; pid = app.processIdentifier
+  target = focused; pid = owner
   capturedIdentifier = elementString(focused,"AXIdentifier") ?? elementString(focused,"AXDOMIdentifier")
   capturedRole = elementString(focused,kAXRoleAttribute)
   capturedPosition = position(focused)
@@ -125,13 +259,15 @@ import ApplicationServices
  }
  private func unchangedTarget(requireContent:Bool = true)->Bool {
   guard let target,let pid else { return failed(failureReason.isEmpty ? "No saved input field" : failureReason) }
-  guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return failed("The active application changed") }
+  guard inputApplication()?.processIdentifier == pid else { return failed("The active application changed") }
   guard let focused=focusedElement(pid),sameLogicalField(focused,target,pid) else { return failed("Focus moved to another field") }
+  guard elementString(focused,kAXSubroleAttribute) != kAXSecureTextFieldSubrole else { return failed("Secure field") }
+  self.target = focused
   if !requireContent { return true }
-  if let capturedText,attributeText(kAXValueAttribute) != capturedText { return false }
+  if let capturedText,attributeText(kAXValueAttribute) != capturedText { return failed("Text changed") }
   if let selectionValue {
-   var current:CFTypeRef?;AXUIElementCopyAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,&current)
-   guard let current,CFEqual(current,selectionValue) else { return false }
+   var current:CFTypeRef?;AXUIElementCopyAttributeValue(focused,kAXSelectedTextRangeAttribute as CFString,&current)
+   guard let current,CFEqual(current,selectionValue) else { return failed("Selection changed") }
   }
   return true
  }
@@ -149,26 +285,9 @@ import ApplicationServices
   }
   return previous.last?.isWhitespace == false && text.first?.isWhitespace == false ? " " + text : text
  }
- private func key(_ code:CGKeyCode,flags:CGEventFlags = [],foreground:Bool = false) {
-  let source=CGEventSource(stateID:.privateState)
-  let down=CGEvent(keyboardEventSource:source,virtualKey:code,keyDown:true),up=CGEvent(keyboardEventSource:source,virtualKey:code,keyDown:false)
-  down?.flags=flags;up?.flags=flags
-  if let pid {
-   let bundle=NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? ""
-   if foreground {
-    down?.post(tap:.cghidEventTap)
-    up?.post(tap:.cghidEventTap)
-   } else if ["com.google.Chrome","com.apple.Safari"].contains(bundle) { down?.postToPid(pid);up?.postToPid(pid) }
-   else {
-    if flags.contains(.maskCommand) { let command=CGEvent(keyboardEventSource:source,virtualKey:55,keyDown:true);command?.flags = .maskCommand;command?.post(tap:.cghidEventTap) }
-    down?.post(tap:.cghidEventTap);up?.post(tap:.cghidEventTap)
-    if flags.contains(.maskCommand) { let command=CGEvent(keyboardEventSource:source,virtualKey:55,keyDown:false);command?.flags = [];command?.post(tap:.cghidEventTap) }
-   }
-  }
- }
- private func pasteByMenu(_ appPID:pid_t)->Bool {
+ private func pasteMenuItem(_ appPID:pid_t)->AXUIElement? {
   var bar:CFTypeRef?
-  guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(appPID),kAXMenuBarAttribute as CFString,&bar) == .success,let bar,CFGetTypeID(bar)==AXUIElementGetTypeID() else { return false }
+  guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(appPID),kAXMenuBarAttribute as CFString,&bar) == .success,let bar,CFGetTypeID(bar)==AXUIElementGetTypeID() else { return nil }
   func search(_ element:AXUIElement,_ depth:Int)->AXUIElement? {
    guard depth<5 else { return nil }
    if elementString(element,kAXMenuItemCmdCharAttribute)?.lowercased()=="v" {
@@ -183,27 +302,58 @@ import ApplicationServices
    }
    return nil
   }
-  guard let item=search(bar as! AXUIElement,0) else { return false }
-  return AXUIElementPerformAction(item,kAXPressAction as CFString) == .success
+  return search(bar as! AXUIElement,0)
  }
- func insert(_ text:String,pasteFallback:Bool = false,selectInserted:Bool = false)->Bool {
-  guard !text.isEmpty else { return false }
-  if pasteFallback {
-   guard !secureTarget,let pid,NSWorkspace.shared.frontmostApplication?.processIdentifier==pid else { return failed("Application changed or field is secure") }
-   guard let capturedWindowNumber,windowNumber(pid)==capturedWindowNumber else { return failed("The active window changed") }
-   guard NSPasteboard.general.string(forType:.string)==text else { return failed("The clipboard changed") }
-   if let target {
-    guard unchangedTarget(requireContent:false) else { return false }
-    let role=elementString(target,kAXRoleAttribute) ?? ""
-    guard elementString(target,kAXSubroleAttribute) != kAXSecureTextFieldSubrole else { return failed("Secure field") }
-    guard ![kAXButtonRole,"AXLink",kAXMenuItemRole].contains(role) else { return failed("Selected element is not an input field") }
-    if let lastVoiceTarget,CFEqual(lastVoiceTarget,target),let lastVoiceText,selectedText()?.trimmingCharacters(in:.whitespacesAndNewlines)==lastVoiceText.trimmingCharacters(in:.whitespacesAndNewlines) { key(124) }
-    lastVoiceTarget=target
-   }
-   let bundle=NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? ""
-   if !["com.google.Chrome","com.apple.Safari"].contains(bundle),pasteByMenu(pid) { failureReason="";lastVoiceText=text;return true }
-   key(9,flags:.maskCommand);failureReason="";lastVoiceText=text;return true
+ private var initialFront:pid_t?
+ private var invalidated = false
+ private func focusStillStable(_ owner:pid_t)->Bool {
+  guard !invalidated else { return false }
+  let elapsed = ProcessInfo.processInfo.systemUptime - capturedAt
+  guard initialFront == NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        !IsSecureEventInputEnabled(),!secureTarget,
+        [CGEventType.leftMouseDown,.rightMouseDown,.otherMouseDown].allSatisfy({
+          CGEventSource.secondsSinceLastEventType(.hidSystemState,eventType:$0) >= elapsed
+        }) else {
+   invalidated = true
+   return failed("Input focus changed during dictation")
   }
+  return inputApplication()?.processIdentifier == owner
+ }
+
+ private func validDestination(_ owner:pid_t)->Bool {
+  if let directPanel { return owner == directPanel.owner && validPanel(directPanel) }
+  guard focusStillStable(owner) else { return false }
+  if let capturedWindow {
+   guard let current = axElement(AXUIElementCreateApplication(owner),kAXFocusedWindowAttribute),
+         CFEqual(current,capturedWindow) else { return false }
+  }
+  if target == nil {
+   guard uninterrupted(owner) else { return false }
+   if let field = focusedElement(owner) { rememberField(field,owner:owner) }
+   else { return true }
+  }
+  return !secureTarget && unchangedTarget()
+ }
+ private func postPasteShortcut(_ appPID:pid_t)->Bool {
+  guard focusStillStable(appPID),CGPreflightPostEventAccess(),
+        let source = CGEventSource(stateID:.privateState),
+        let down = CGEvent(keyboardEventSource:source,virtualKey:9,keyDown:true),
+        let up = CGEvent(keyboardEventSource:source,virtualKey:9,keyDown:false)
+  else { return failed("Cannot send the paste shortcut") }
+  let character:[UniChar] = [0x0076]
+  for event in [down,up] {
+   event.flags = .maskCommand
+   character.withUnsafeBufferPointer {
+    event.keyboardSetUnicodeString(stringLength:$0.count,unicodeString:$0.baseAddress)
+   }
+   // Keyboard focus can belong to a nonactivating panel above the
+   // frontmost application. Let WindowServer route both halves of ⌘V.
+   event.post(tap:.cgSessionEventTap)
+  }
+  return true
+ }
+ func insert(_ text:String,selectInserted:Bool = false)->Bool {
+  guard !text.isEmpty else { return false }
   guard unchangedTarget(),let target else { return false }
   if canInsert,AXUIElementSetAttributeValue(target,kAXSelectedTextAttribute as CFString,text as CFString) == .success {
    if let selectionValue,CFGetTypeID(selectionValue) == AXValueGetTypeID() {
@@ -222,74 +372,52 @@ import ApplicationServices
   return (value as! AXUIElement)
  }
 
- private func belongsToWebEditor(_ element:AXUIElement)->Bool {
-  var node:AXUIElement? = element
-  for _ in 0..<16 {
-   guard let current = node else { break }
-   if elementString(current,kAXRoleAttribute) == "AXWebArea" { return true }
-   node = axElement(current,kAXParentAttribute)
-  }
-  return false
- }
-
  private func isTextInput(_ element:AXUIElement)->Bool {
   let role = elementString(element,kAXRoleAttribute) ?? ""
   return [kAXTextFieldRole,kAXTextAreaRole,kAXComboBoxRole].contains(role)
  }
- private func actuallyEditable(_ element:AXUIElement)->Bool {
-  if isTextInput(element) || canInsert { return true }
-  var value:CFTypeRef?
-  AXUIElementCopyAttributeValue(element,"AXIsEditable" as CFString,&value)
-  return (value as? Bool) == true || axElement(element,"AXEditableAncestor") != nil
+ enum LiveInsertion {
+  case inserted, deferred, unconfirmed
  }
 
- func insertLiveDictation(_ words:String,continuation:Bool) async -> Bool {
-  if !continuation,!secureTarget,let pid,
-     NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-     let capturedWindow,
-     let currentWindow = axElement(AXUIElementCreateApplication(pid),kAXFocusedWindowAttribute),
-     CFEqual(capturedWindow,currentWindow),
-     target.map({ !actuallyEditable($0) }) ?? true {
-   // The renderer may expose its field only after its accessibility tree loads.
-   captureTarget(live:true)
-  }
-  guard !secureTarget,let target,let pid,
-        unchangedTarget(requireContent:false),
-        elementString(target,kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
-        actuallyEditable(target)
-  else { return failed("Live dictation has no focused editable field") }
-
-  let bundle = NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? ""
-  let webEditor = ["com.openai.codex","com.google.Chrome","com.apple.Safari"].contains(bundle) || belongsToWebEditor(target)
+ func insertLiveDictation(_ words:String,continuation:Bool) async -> LiveInsertion {
+  guard let pid,validDestination(pid) else { return .deferred }
   let text = continuation ? " " + words : dictationText(words)
-  if !webEditor {
-   guard unchangedTarget() else { return failed("Live dictation field or caret was edited") }
-   if canInsert,AXUIElementSetAttributeValue(target,kAXSelectedTextAttribute as CFString,text as CFString) == .success {
-    if let range = textRange(selectionValue),
-       let caret = selection(at:range.location + text.utf16.count) {
-     AXUIElementSetAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,caret)
-    }
-    refreshLiveSelection(target)
-    return true
-   }
-  }
-  let activeWindow = axElement(AXUIElementCreateApplication(pid),kAXFocusedWindowAttribute)
-  let sameWindow = capturedWindow.flatMap { original in activeWindow.map { CFEqual(original,$0) } }
-   ?? (capturedWindowNumber != nil && capturedWindowNumber == windowNumber(pid))
-  guard sameWindow else { return failed("The active window changed") }
+  if directPanel != nil { return await pasteFinal(text) }
+  return await pasteLive(text)
+ }
 
-  let before = attributeText(kAXValueAttribute)
-  let beforeRange = textRange(selectionValue)
+ private static func normalized(_ text:String)->String {
+  text.split(whereSeparator: { $0.isWhitespace || $0 == "\u{200B}" }).joined(separator:" ")
+ }
+ static func confirmsInsertion(before:String,after:String,range:NSRange?,text:String)->Bool {
+  guard after != before,!text.isEmpty else { return false }
+  let source = before as NSString
+  if let range {
+   guard range.location >= 0,range.location <= source.length,range.length >= 0,
+         range.length <= source.length-range.location else { return false }
+   let expected = source.replacingCharacters(in:range,with:text)
+   if after == expected { return true }
+   // Rich text editors commonly expose spaces as nonbreaking spaces.
+   if normalized(after) == normalized(expected) { return true }
+   // Some AX ranges are document-relative; accept only a single insertion
+   // that reproduces the result with the rest of the document unchanged.
+   if range.length == 0 && normalized(after) == normalized(before + text) { return true }
+   return false
+  }
+  return after == before + text || (!before.contains(text) && after.contains(text))
+ }
+
+ private func pasteLive(_ text:String) async -> LiveInsertion {
   let clipboard = NSPasteboard.general
   let saved = (clipboard.pasteboardItems ?? []).map { item in
    item.types.compactMap { type in item.data(forType:type).map { (type,$0) } }
   }
-  guard unchangedTarget(requireContent:false) else { return false }
   clipboard.clearContents()
   clipboard.setString(text,forType:.string)
-  let pasteChange = clipboard.changeCount
+  let change = clipboard.changeCount
   defer {
-   if clipboard.changeCount == pasteChange {
+   if clipboard.changeCount == change {
     clipboard.clearContents()
     let items = saved.map { contents in
      let item = NSPasteboardItem()
@@ -299,24 +427,71 @@ import ApplicationServices
     if !items.isEmpty { clipboard.writeObjects(items) }
    }
   }
+  return await pasteFinal(text)
+ }
 
-  // Send the shortcut through the foreground responder chain. Chromium and
-  // WebKit forward it to the content editor there, including contenteditable.
-  key(9,flags:.maskCommand,foreground:true)
-  for _ in 0..<8 {
+ // One delivery path for both streaming chunks and the last utterance.
+ func pasteFinal(_ text:String) async -> LiveInsertion {
+  guard !text.isEmpty,let pid,validDestination(pid) else { return .deferred }
+  if let click = directPanel {
+   guard let target,let before = capturedText,let range = textRange(selectionValue),
+         AXUIElementSetAttributeValue(target,kAXSelectedTextAttribute as CFString,text as CFString) == .success else { return .deferred }
+   for _ in 0..<20 {
+    if let after = attributeText(kAXValueAttribute),Self.confirmsInsertion(before:before,after:after,range:range,text:text) {
+     refreshLiveSelection(target)
+     pasteLog.notice("Floating editor confirmed insertion")
+     return .inserted
+    }
+    guard clickedPanel?.window == click.window else { break }
+    try? await Task.sleep(for:.milliseconds(25))
+   }
+   return .unconfirmed
+  }
+  guard NSPasteboard.general.string(forType:.string) == text else { return .deferred }
+  // A floating keyboard owner may differ from the owner of the menu bar.
+  // Never activate the underlying app's menu in that case.
+  let menu = initialFront == pid && capturedWindow != nil ? pasteMenuItem(pid) : nil
+  guard validDestination(pid),NSPasteboard.general.string(forType:.string) == text else { return .deferred }
+  let readable = target.map(isTextInput) == true
+  if !readable {
+   guard uninterrupted(pid),menu != nil || target == nil || canInsert || capturedRole == "AXGroup" else { return .deferred }
+  }
+  let before = capturedText
+  let range = textRange(selectionValue)
+  let accepted = menu.map { AXUIElementPerformAction($0,kAXPressAction as CFString) == .success } ?? false
+  if !accepted {
+   guard validDestination(pid),NSPasteboard.general.string(forType:.string) == text,
+         postPasteShortcut(pid) else { return .deferred }
+  }
+  pasteLog.notice("Paste menu=\(accepted,privacy:.public), readable=\(readable,privacy:.public)")
+  if readable,let before { return await confirmEdit(before:before,range:range,text:text) }
+  sentWithoutReadback = true
+  try? await Task.sleep(for:.milliseconds(240))
+  return .inserted
+ }
+
+ private func confirmEdit(before:String,range:NSRange?,text:String) async -> LiveInsertion {
+  for _ in 0..<80 {
    try? await Task.sleep(for:.milliseconds(25))
-   guard unchangedTarget(requireContent:false) else { return false }
-   var current:CFTypeRef?
-   AXUIElementCopyAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,&current)
-   if attributeText(kAXValueAttribute) != before || textRange(current) != beforeRange {
-    refreshLiveSelection(target)
-    return true
+   guard let pid,focusStillStable(pid) else { return .unconfirmed }
+   // Web editors can briefly rebuild their focused node during paste.
+   guard let focused = focusedElement(pid) else { continue }
+   guard let original = target,sameLogicalField(focused,original,pid),
+         elementString(focused,kAXSubroleAttribute) != kAXSecureTextFieldSubrole else { return .unconfirmed }
+   self.target = focused
+   if let after = attributeText(kAXValueAttribute),
+      Self.confirmsInsertion(before:before,after:after,range:range,text:text) {
+    // Wait for the selection update that some editors publish after the value.
+    try? await Task.sleep(for:.milliseconds(35))
+    guard focusStillStable(pid),unchangedTarget(requireContent:false),
+          attributeText(kAXValueAttribute) == after,let current = self.target else { continue }
+    refreshLiveSelection(current)
+    return .inserted
    }
   }
-  // Some web inputs report a static or absent AX value and caret. The paste
-  // event was dispatched to the still-focused editor.
-  if webEditor || (before == nil && beforeRange == nil) { return true }
-  return failed("The editor did not accept the live paste")
+  // A delayed paste may still arrive. Never dispatch it twice.
+  pasteLog.notice("Live paste could not be verified")
+  return .unconfirmed
  }
 
  private func refreshLiveSelection(_ element:AXUIElement) {
@@ -333,13 +508,8 @@ import ApplicationServices
   return NSRange(location:range.location,length:range.length)
  }
 
- private func selection(at location:Int)->AXValue? {
-  var range = CFRange(location:location,length:0)
-  return AXValueCreate(.cfRange,&range)
- }
-
  func dictationWindowFrame()->NSRect? {
-  guard let pid,NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+  guard let pid,inputApplication()?.processIdentifier == pid,
         let desktopTop = NSScreen.screens.first?.frame.maxY else { return nil }
   let screenRect:CGRect
   if let original = capturedWindow {

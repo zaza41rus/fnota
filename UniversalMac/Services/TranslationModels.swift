@@ -73,7 +73,7 @@ struct TranslationCatalogItem:Decodable,Identifiable,Sendable {
  var status=""
  var busy=false
  var task:Task<Void,Never>?
- nonisolated static func inspect(_ folder:URL) throws -> TranslationModelInfo {
+ nonisolated static func inspect(_ folder:URL,calculateSize:Bool = true) throws -> TranslationModelInfo {
   let metadata=folder.appendingPathComponent("metadata.json")
   guard let data=try? Data(contentsOf:metadata),let info=try JSONSerialization.jsonObject(with:data) as? [String:Any],let from=info["from_code"] as? String,let to=info["to_code"] as? String,!from.isEmpty,!to.isEmpty,from != to else { throw AppFailure.message("A compatible Argos model with language metadata is required") }
   for file in ["model/model.bin"] {
@@ -81,7 +81,7 @@ struct TranslationCatalogItem:Decodable,Identifiable,Sendable {
   }
   guard ["sentencepiece.model","bpe.model"].contains(where:{FileManager.default.fileExists(atPath:folder.appendingPathComponent($0).path)}) else { throw AppFailure.message("Missing SentencePiece or BPE tokenizer") }
   var bytes:Int64=0
-  if let files=FileManager.default.enumerator(at:folder,includingPropertiesForKeys:[.fileSizeKey,.isRegularFileKey]) {
+  if calculateSize,let files=FileManager.default.enumerator(at:folder,includingPropertiesForKeys:[.fileSizeKey,.isRegularFileKey]) {
    for case let url as URL in files { let values=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey]);if values.isRegularFile==true { bytes += Int64(values.fileSize ?? 0) } }
   }
   return TranslationModelInfo(folder:folder,version:info["package_version"] as? String ?? "unknown",from:from,to:to,bytes:bytes)

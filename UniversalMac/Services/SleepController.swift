@@ -44,11 +44,7 @@ import IOKit.ps
   timer=Timer(timeInterval:1,repeats:true) { [weak self] _ in Task { @MainActor in self?.checkConditions() } }
   if let timer { RunLoop.main.add(timer,forMode:.common) }
   checkConditions()
-  if enabled {
-   closedLid.setEnabled(true,awake:true) { [weak self] ready in
-    if !ready { self?.stop() }
-   }
-  }
+
  }
  private func releaseAssertions() { for id in assertions { IOPMAssertionRelease(id) };assertions=[];active=false }
  func stop(preservePreference:Bool=false) {
@@ -91,8 +87,10 @@ import IOKit.ps
     if battery && (description[kIOPSCurrentCapacityKey] as? Int ?? 100)<=10 { stop();status="Stopped because of battery conditions";return }
    }
   }
-  let running=Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-  guard Self.shouldAssert(enabled:enabled,deadline:deadline,now:clock(),applicationID:applicationID,runningIDs:running) else { stop();status="Selected application closed";return }
+  if deadline == nil,!applicationID.isEmpty,
+     !NSRunningApplication.runningApplications(withBundleIdentifier:applicationID).contains(where:{ !$0.isTerminated }) {
+   stop();status="Selected application closed";return
+  }
   if assertions.isEmpty {
    for kind in [kIOPMAssertionTypePreventUserIdleSystemSleep,kIOPMAssertionTypePreventUserIdleDisplaySleep] {
     var id:IOPMAssertionID=0
@@ -100,7 +98,7 @@ import IOKit.ps
     assertions.append(id)
    }
   }
-  active=true;status="Mac and display stay awake"
+  if !active { active=true;status="Mac and display stay awake" }
   closedLid.request(true,remaining:deadline.map { max(0,$0-clock()) })
  }
 }

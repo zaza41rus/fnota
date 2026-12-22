@@ -6,27 +6,20 @@ struct ContentView:View {
  @State private var back:[String]=[]
  @State private var forward:[String]=[]
  @State private var navigating=false
- private let pages=["speech","translation","keyboard","about","permissions"]
+ private let pages=["speech","translation","keyboard","awake","about","permissions"]
  private var selection:Binding<String?> { Binding(get:{ pages.contains(state.settingsPage) ? state.settingsPage : "speech" },set:{ if let value=$0 { state.settingsPage=value } }) }
  private var title:LocalizedStringKey {
-  switch state.settingsPage { case "translation":"Browser translation";case "keyboard":"Keyboard layout";case "about":"About fnota";case "permissions":"Permissions";default:"Dictation" }
+  switch state.settingsPage { case "translation":"Browser translation";case "keyboard":"Keyboard layout";case "awake":"Keep awake";case "about":"About fnota";case "permissions":"Permissions";default:"Dictation" }
  }
  private var appIcon: some View {
   let isDark = colorScheme == .dark
-  let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
-  return ZStack {
-   tile.fill(LinearGradient(
-    colors: isDark ? [Color(white: 0.28), Color(white: 0.16)] : [Color(white: 0.89), Color(white: 0.74)],
-    startPoint: .top, endPoint: .bottom
-   ))
-   .overlay { tile.strokeBorder(.white.opacity(isDark ? 0.16 : 0.5), lineWidth: 0.75) }
-   .frame(width: 28, height: 28)
+  return Group {
    if let artwork = NSImage(named: "AppIcon-preview") {
     Image(nsImage: artwork)
      .renderingMode(.template)
      .resizable()
-     .foregroundStyle(Color(white: isDark ? 0.88 : 0.34))
-     .frame(width: 28, height: 28)
+     .foregroundStyle(Color(white: isDark ? 0.98 : 0.04))
+     .frame(width: 32, height: 32)
    }
   }
   .frame(width: 32, height: 32)
@@ -46,6 +39,7 @@ struct ContentView:View {
      sidebarRow("Dictation",icon:"mic",page:"speech")
      sidebarRow("Browser translation",icon:"character.bubble",page:"translation")
      sidebarRow("Keyboard layout",icon:"keyboard",page:"keyboard")
+     sidebarRow("Keep awake",icon:"cup.and.saucer",page:"awake")
     }
     Section("More") {
      sidebarRow("About fnota",icon:"info.circle",page:"about")
@@ -57,6 +51,7 @@ struct ContentView:View {
     switch state.settingsPage {
     case "translation":TranslationSettingsView(state:state)
     case "keyboard":KeyboardLayoutSettingsView(state:state)
+    case "awake":KeepAwakeSettingsView(state:state)
     case "about":AboutSettingsView(state:state)
     case "permissions":PermissionsSettingsView(state:state)
     default:SpeechSettingsView(state:state)
@@ -71,6 +66,7 @@ struct ContentView:View {
   }.navigationSplitViewStyle(.balanced).toolbar(removing:.sidebarToggle)
    .background(SettingsWindowStyle().frame(width:0,height:0))
    .frame(minWidth:820,idealWidth:900,minHeight:560,idealHeight:650)
+   .environment(\.locale,Locale(identifier:state.uiLanguage))
    .onAppear { state.refreshSystemState();state.translationModels.refreshInstalled() }
    .onChange(of:state.voiceEnabled) { state.refreshSystemState() }
    .onChange(of:state.translationEnabled) { state.refreshSystemState() }

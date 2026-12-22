@@ -19,7 +19,7 @@ struct SettingsNavigationControl:NSViewRepresentable {
   context.coordinator.parent=self
   control.setEnabled(canGoBack,forSegment:0);control.setEnabled(canGoForward,forSegment:1)
  }
- final class Coordinator:NSObject {
+ @MainActor final class Coordinator:NSObject {
   var parent:SettingsNavigationControl
   init(_ parent:SettingsNavigationControl) { self.parent=parent }
   @objc func select(_ sender:NSSegmentedControl) {
