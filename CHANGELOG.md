@@ -1,5 +1,9 @@
 # Changelog
 
+## fnota 0.1.1
+
+- Centered the fn glyph inside the viewfinder frame using transparent vector artwork for Settings and the application icon.
+
 ## fnota 0.1.0
 
 - Added Codex limits and a compact Keep awake indicator.
