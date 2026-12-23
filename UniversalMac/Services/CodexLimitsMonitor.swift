@@ -31,13 +31,17 @@ final class CodexLimitsMonitor {
         update()
     }
 
-    func updateClock() { now = Date() }
+    func menuWillOpen() {
+        if refreshFailed { nextRefresh = .distantPast }
+        update()
+    }
 
     private func schedule() {
         timer?.invalidate()
-        guard isRunning else { return }
+
         let date = Date()
-        var fire = nextRefresh
+        // Launch notifications can arrive before the app is discoverable at login.
+        var fire = isRunning ? nextRefresh : date.addingTimeInterval(60)
         // The status item displays whole minutes for exhausted windows.
         if let window = snapshot?.statusItemWindow, window.usedPercent >= 100,
            let reset = window.resetDate, reset > date {
@@ -47,6 +51,7 @@ final class CodexLimitsMonitor {
         let timer = Timer(fire:max(fire,date.addingTimeInterval(0.1)),interval:0,repeats:false) { [weak self] _ in
             Task { @MainActor in self?.update() }
         }
+        timer.tolerance = isRunning ? 0 : 5
         RunLoop.main.add(timer,forMode:.common)
         self.timer = timer
     }
@@ -68,14 +73,14 @@ final class CodexLimitsMonitor {
             nextRefresh = .distantPast
             isRunning = app != nil
         }
-        guard let app else { timer?.invalidate(); timer = nil; return }
+        guard let app else { schedule(); return }
 
         now = Date()
         guard request == nil else { return }
         guard now >= nextRefresh else { schedule(); return }
         let url = app.bundleURL
         request = Task {
-            defer { if !Task.isCancelled { request = nil; updateClock(); schedule() } }
+            defer { if !Task.isCancelled { request = nil; now = Date(); schedule() } }
             do {
                 let latest = try await client.fetchRateLimits(appURL: url)
                 guard !Task.isCancelled else { return }

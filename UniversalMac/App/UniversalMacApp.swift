@@ -72,7 +72,7 @@ import SwiftUI
    popover.performClose(nil)
   } else if let button = statusItem.button {
    NSApp.activate()
-   codexLimits.updateClock()
+   codexLimits.menuWillOpen()
    if let host = popover.contentViewController {
     popover.contentSize = host.view.fittingSize
    }

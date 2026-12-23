@@ -1,5 +1,9 @@
 # Changelog
 
+## fnota 0.1.3
+
+- Recover Codex limits after a missed launch notification at login. Check again when the menu opens and once a minute while Codex is unavailable.
+
 ## fnota 0.1.2
 
 - Updated the application and Settings icons with the final transparent fn artwork for light and dark appearances.

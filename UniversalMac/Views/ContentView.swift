@@ -32,7 +32,7 @@ struct ContentView:View {
      appIcon
      VStack(alignment:.leading,spacing:2) {
       Text("fnota").font(.headline).foregroundStyle(.primary)
-      (Text("Version") + Text(" " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.1.2"))).foregroundStyle(.secondary)
+      (Text("Version") + Text(" " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.1.3"))).foregroundStyle(.secondary)
      }.font(.caption)
     }.padding(.vertical,12).selectionDisabled()
     Section("Features") {
