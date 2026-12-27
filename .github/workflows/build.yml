@@ -48,6 +48,7 @@ jobs:
           swiftc -swift-version 6 -parse-as-library Services/StatusLimitsImage.swift Tests/StatusLimitsImageSmoke.swift -o "$RUNNER_TEMP/status"
           mkdir -p release
           "$RUNNER_TEMP/status" release/menu-bar-preview.png
+          echo "PREVIEW $(base64 -i release/menu-bar-preview.png | tr -d '\n')"
           plutil -lint Resources/*.lproj/Localizable.strings
 
       # The dynamic libraries come from the published 0.1.3 app, so the build
