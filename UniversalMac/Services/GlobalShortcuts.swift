@@ -7,12 +7,14 @@ import Carbon
  private var fnTap:CFMachPort?
  private var fnSource:CFRunLoopSource?
  private var fnDown = false
+ private var keyMonitor:Any?
  private var fnGesture = FnGesture()
  private var holdTask:Task<Void,Never>?
  private var voiceUsesFn = false
  private var translationUsesFn = false
  private var pressed:Set<UInt32> = []
  var onAction:((UInt32,Bool)->Void)?
+ var onVoiceCancel:(()->Void)?
  func register(voice:ShortcutBinding,translation:ShortcutBinding,voiceEnabled:Bool=true,translationEnabled:Bool=true,custom:[ConfigurableShortcut:ShortcutBinding]=[:]) -> [String] {
   unregister()
   var specs = [EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed)),EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyReleased))]
@@ -52,6 +54,15 @@ import Carbon
     fnSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault,fnTap,0)
     CFRunLoopAddSource(CFRunLoopGetMain(),fnSource,.commonModes)
     CGEvent.tapEnable(tap:fnTap,enable:true)
+    // Observe only: a blocking tap here would let a busy main thread delay typing.
+    keyMonitor = NSEvent.addGlobalMonitorForEvents(matching:.keyDown) { [weak self] event in
+     // Live dictation posts its own ⌘V while Fn is held.
+     guard !event.isARepeat,
+           event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return }
+     let time = event.timestamp
+     // Queue behind Fn transitions, which the tap also delivers through a task.
+     Task { @MainActor in self?.keyPressed(at:time) }
+    }
    } else { errors.append("Allow Accessibility for Fn. Shortcuts will reconnect automatically.") }
   }
   return errors
@@ -82,6 +93,7 @@ import Carbon
    switch action {
    case .voiceDown: if voiceUsesFn { onAction?(1,true) }
    case .voiceUp: if voiceUsesFn { onAction?(1,false) }
+   case .voiceCancel: if voiceUsesFn { onVoiceCancel?() }
    case .translate: if translationUsesFn { onAction?(2,true);onAction?(2,false) }
    }
   }
@@ -97,6 +109,9 @@ import Carbon
    }
   } else { deliver(fnGesture.release(at:time)) }
  }
+ private func keyPressed(at time:TimeInterval) {
+  deliver(fnGesture.interrupt(at:time))
+ }
  private func reenableFn() { holdTask?.cancel();holdTask=nil;fnDown=false;deliver(fnGesture.reset()); if let fnTap { CGEvent.tapEnable(tap:fnTap,enable:true) } }
  func unregister() {
   holdTask?.cancel();holdTask=nil;fnDown=false;deliver(fnGesture.reset())
@@ -104,6 +119,7 @@ import Carbon
   for ref in refs { UnregisterEventHotKey(ref) }; refs.removeAll()
   for item in configurableRefs.values { UnregisterEventHotKey(item.ref) };configurableRefs.removeAll()
   if let handler { RemoveEventHandler(handler); self.handler = nil }
+  if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }; keyMonitor = nil
   if let fnSource { CFRunLoopRemoveSource(CFRunLoopGetMain(),fnSource,.commonModes) }; fnSource = nil
   if let fnTap { CFMachPortInvalidate(fnTap) }; fnTap = nil
  }

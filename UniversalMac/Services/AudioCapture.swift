@@ -65,7 +65,8 @@ final class AudioWriter: @unchecked Sendable {
    block = Self.tap(sink)
   }
   node.installTap(onBus:0,bufferSize:live == nil ? 4096 : 2048,format:format,block:Self.meteredTap(block,level:level))
-  do { try outputMute.begin(); try engine.start() }
+  outputMute.begin()
+  do { try engine.start() }
   catch {
    stopCapture()
    writer = nil

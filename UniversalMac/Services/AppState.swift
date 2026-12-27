@@ -55,6 +55,7 @@ import OSLog
  var startingRecording = false
  private var voiceHeld = false
  private var heldSession = false
+ private var dictationCancelled = false
  private var dictationReleasedAt:TimeInterval?
  private var liveCaptureRunning = false
  private let dictationLog = Logger(subsystem:"local.safarilocalru.UniversalMac.CodexStats",category:"DictationTiming")
@@ -144,6 +145,7 @@ import OSLog
     }
    }
   }
+  shortcuts.onVoiceCancel = { [weak self] in self?.cancelDictation() }
   standardFnotaRunning = !NSRunningApplication.runningApplications(withBundleIdentifier:Self.standardFnotaID).isEmpty
   reconnectShortcuts()
   refreshSystemState()
@@ -208,6 +210,7 @@ import OSLog
   guard models.installed else { message = "Install a dictation model in Settings → Models"; overlay.show(message); return }
   startingRecording = true
   dictationReleasedAt = nil
+  dictationCancelled = false
   captureStartedAt = nil
   let requestedAt = ProcessInfo.processInfo.systemUptime
   defer { startingRecording = false }
@@ -268,6 +271,7 @@ import OSLog
   guard !processing else { return }
   if recording {
    overlay.finishRecording()
+   if dictationCancelled { await discardDictation(); return }
    let stoppedAt = dictationReleasedAt ?? ProcessInfo.processInfo.systemUptime
    defer { dictationLog.info("Stop to final result: \(Int((ProcessInfo.processInfo.systemUptime - stoppedAt) * 1000), privacy: .public) ms") }
    if let live = liveSpeech {
@@ -294,6 +298,36 @@ import OSLog
    batchModelFolder = nil
    processing = false
   } else { heldSession = false; await beginRecording() }
+ }
+
+ /// Fn turned out to be part of a key combination. Stop without recognizing or inserting.
+ private func cancelDictation() {
+  voiceHeld = false
+  guard heldSession,startingRecording || recording else { return }
+  dictationCancelled = true
+  if dictationReleasedAt == nil { dictationReleasedAt = ProcessInfo.processInfo.systemUptime }
+  overlay.finishRecording()
+  if startingRecording { stopLiveCapture() }
+  if recording { Task { await self.toggleRecording() } }
+ }
+
+ private func discardDictation() async {
+  recording = false
+  processing = true
+  if let live = liveSpeech {
+   liveID = nil
+   liveInsertionBlocked = true
+   stopLiveCapture()
+   _ = await live.finish()
+   await liveInsertionTask?.value
+   livePendingWords = []
+   liveSpeech = nil
+  } else {
+   if let file = try? audio.stop() { try? FileManager.default.removeItem(at:file) }
+   batchModelFolder = nil
+  }
+  processing = false
+  message = "Ready"
  }
 
  private func captureDidStart(requestedAt:TimeInterval,live:Bool) {

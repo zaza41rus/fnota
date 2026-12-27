@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fn key combinations such as Fn+Delete no longer start dictation. If another key follows within a second of pressing Fn, fnota discards the recording.
+- Dictation now works when the audio output has no mute control, as with some HDMI and USB devices. Sound keeps playing on those outputs.
+
 ## fnota 0.1.3
 
 - Recover Codex limits after a missed launch notification at login. Check again when the menu opens and once a minute while Codex is unavailable.
