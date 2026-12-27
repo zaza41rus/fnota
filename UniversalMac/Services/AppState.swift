@@ -219,14 +219,14 @@ import OSLog
   guard dictationReleasedAt == nil else { return }
   let model = models.selected
   let folder = models.folder(model)
-  await bridge.prepareDictationTarget(live:model.dictationMode == .live)
+  await bridge.prepareDictationTarget(live:models.dictationMode(model) == .live)
   guard dictationReleasedAt == nil else { return }
   overlay.showPreparingRecording { [weak bridge] in bridge?.dictationWindowFrame() }
   let level:@Sendable (Float)->Void = { [weak overlay] level in
    Task { @MainActor in overlay?.updateRecordingLevel(level) }
   }
   do {
-   if model.dictationMode == .live {
+   if models.dictationMode(model) == .live {
     let id = UUID()
     let live = LiveSpeechSession { [weak self] words in
      Task { @MainActor [weak self] in
@@ -234,7 +234,7 @@ import OSLog
       self.queueLiveWords(words)
      }
     }
-    let ready = live.prepare(model:model,folder:folder)
+    let ready = live.prepare(model:model,folder:folder,insertion:models.tinyASRInsertion)
     liveID = id
     liveInsertedCount = 0
     liveInsertionBlocked = false

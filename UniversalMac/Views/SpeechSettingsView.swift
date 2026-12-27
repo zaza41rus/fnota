@@ -3,6 +3,10 @@ import AppKit
 struct SpeechSettingsView:View {
  @Bindable var state:AppState
  private var busy:Bool { state.models.downloading || state.recording || state.startingRecording || state.processing }
+ private func modeLabel(_ model:SpeechModel)->some View {
+  let live = state.models.dictationMode(model) == .live
+  return Label(L(live ? "Live dictation" : "Inserts after recording"),systemImage:live ? "waveform" : "text.alignleft")
+ }
  var body:some View {
   Form {
    Section {
@@ -11,7 +15,7 @@ struct SpeechSettingsView:View {
       Image(systemName:state.models.installed(model) ? "cpu" : "shippingbox").font(.title2).frame(width:24).padding(.top,3)
       VStack(alignment:.leading,spacing:4) {
        Text(model.title).font(.headline)
-       Label(L(model.dictationModeLabel), systemImage:model.dictationMode == .live ? "waveform" : "text.alignleft").font(.caption.weight(.medium))
+       modeLabel(model).font(.caption.weight(.medium))
        Text(L(model.language)).font(.callout).foregroundStyle(.secondary)
        Text("\(model.size) · CPU · \(model.license)").font(.caption).foregroundStyle(.secondary)
        Text(L(model.purpose)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -21,12 +25,15 @@ struct SpeechSettingsView:View {
          Button("Delete…",role:.destructive) { state.models.remove(model) }.buttonStyle(.plain).foregroundStyle(.red).disabled(busy)
         }
        }.font(.callout)
+       if model.architecture == .tinyASR { TinyASRInsertionPicker(models:state.models).disabled(busy) }
+       SpeechDownloadStatus(models:state.models,model:model)
       }.frame(maxWidth:.infinity,alignment:.leading)
       Group {
        if state.models.installed(model) {
         if state.models.selectedID==model.id { Label("Active",systemImage:"record.circle.fill").foregroundStyle(Color.accentColor) }
         else { Button("Use model") { state.models.select(model) }.disabled(busy) }
-       } else { Button("Download and use") { state.models.install(model) }.disabled(busy) }
+       } else if state.models.activeID == model.id { ProgressView().controlSize(.small) }
+       else { Button(L(state.models.failures[model.id] == nil ? "Download and use" : "Try again")) { state.models.install(model) }.disabled(busy) }
       }.controlSize(.small).fixedSize()
      }.padding(.vertical,6)
     }
@@ -34,12 +41,6 @@ struct SpeechSettingsView:View {
     VStack(alignment:.leading,spacing:4) {
      Text("Speech recognition").font(.headline)
      Text("Choose a model to enable dictation. Delete models you no longer need to free space.").font(.callout).foregroundStyle(.secondary)
-    }
-   }
-   if state.models.downloading {
-    Section {
-     ProgressView(value:state.models.progress)
-     Button("Cancel download") { state.models.task?.cancel() }
     }
    }
    if !state.models.status.isEmpty { Section { Text(L(state.models.status)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) } }
@@ -51,5 +52,40 @@ struct SpeechSettingsView:View {
     }
    }
   }.formStyle(.grouped)
+ }
+}
+
+private struct TinyASRInsertionPicker:View {
+ @Bindable var models:ModelStore
+ var body:some View {
+  Picker("Insert text",selection:$models.tinyASRInsertion) {
+   ForEach(TinyASRInsertion.allCases) { option in Text(L(option.title)).tag(option) }
+  }.pickerStyle(.menu).fixedSize()
+  Text(L(models.tinyASRInsertion.hint)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+ }
+}
+
+/// Progress, or the reason of a failure, next to the model it belongs to.
+private struct SpeechDownloadStatus:View {
+ let models:ModelStore
+ let model:SpeechModel
+ private var fraction:Double { min(1,Double(models.received)/Double(max(1,model.bytes))) }
+ private var amount:String {
+  String(format:L("%@ of %@"),ByteCountFormatter.string(fromByteCount:models.received,countStyle:.file),model.size)
+ }
+ var body:some View {
+  if models.activeID == model.id {
+   ProgressView(value:fraction)
+   HStack {
+    Text(L(models.phase))
+    if models.received > 0 { Text(amount).monospacedDigit() }
+    Spacer()
+    Button("Cancel download") { models.task?.cancel() }.controlSize(.small)
+   }.font(.callout).foregroundStyle(.secondary)
+  } else if let failure = models.failures[model.id] {
+   let message = L("Download failed")+": "+L(failure)
+   Label(message,systemImage:"exclamationmark.triangle.fill")
+    .font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+  }
  }
 }

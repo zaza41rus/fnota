@@ -1,5 +1,11 @@
 # Changelog
 
+## fnota 0.1.6
+
+- Added the TinyASR model for Russian, English and Ukrainian, a download of about 40 MB. Text can appear by word as you speak, by sentence, or after recording. fnota picks the language of each recording, and considers Ukrainian only when it is among your macOS languages.
+- TinyASR, inserting by word, is the default for new installations. If you already use another model, it stays selected.
+- Model downloads now show their progress, and the reason if they fail, next to the model. A dropped connection resumes automatically.
+
 ## fnota 0.1.5
 
 - The Codex dot in the menu bar stays white when Keep awake is on.

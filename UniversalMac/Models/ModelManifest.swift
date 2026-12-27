@@ -1,12 +1,31 @@
 import Foundation
 struct ModelFile: Codable, Sendable { let name: String; let remote: String; let sha256: String; let bytes: Int64 }
+/// TinyASR can insert text three ways. Live words cannot be changed once they are inserted.
+enum TinyASRInsertion:String,CaseIterable,Identifiable,Sendable {
+ case afterRecording,sentences,words
+ var id:String { rawValue }
+ var title:String {
+  switch self {
+  case .afterRecording:"After recording"
+  case .sentences:"Live, by sentence"
+  case .words:"Live, by word"
+  }
+ }
+ var hint:String {
+  switch self {
+  case .afterRecording:"Most accurate. Text appears when you finish speaking."
+  case .sentences:"Each sentence appears after it is finished. Almost as accurate."
+  case .words:"Words appear a second or two after you say them. Slightly less accurate."
+  }
+ }
+}
 struct SpeechModel: Codable, Sendable, Identifiable {
  let id: String; let title: String; let license: String; let source: String; let files: [ModelFile]
  enum DictationMode { case afterRecording, live }
  var dictationMode: DictationMode { id == Self.tOne.id || id == Self.gigaAMV4RNNT.id ? .live : .afterRecording }
- var dictationModeLabel: String { dictationMode == .live ? "Live dictation" : "Inserts after recording" }
- enum Architecture:Int32 { case ctc=0,whisper=1,parakeet=2,senseVoice=3 }
+ enum Architecture:Int32 { case ctc=0,whisper=1,parakeet=2,senseVoice=3,tinyASR=4 }
  var architecture:Architecture {
+  if id.hasPrefix("tinyasr-") { return .tinyASR }
   if id.hasPrefix("whisper-") { return .whisper }
   if id.hasPrefix("parakeet-") { return .parakeet }
   if id.hasPrefix("sensevoice-") { return .senseVoice }
@@ -16,6 +35,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   if id == Self.gigaAMV4CTC.id || id == Self.gigaAMV4RNNT.id { return "Russian and English dictation with punctuation and number formatting." }
   if dictationMode == .live { return "Streams Russian dictation locally and inserts words as you speak." }
   switch architecture {
+  case .tinyASR:return "Very small and fast dictation with punctuation. Each recording is recognized in one language."
   case .parakeet:return "Fast multilingual dictation with punctuation. Supports 25 European languages; not intended for Chinese, Japanese or Korean."
   case .senseVoice:return "Fast dictation for Chinese, English, Japanese, Korean and Cantonese. Does not support Russian; subject to the FunASR model license."
   case .whisper:
@@ -32,6 +52,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
  var language:String {
   if id == Self.gigaAMV4CTC.id || id == Self.gigaAMV4RNNT.id { return "Russian and English" }
   switch architecture {
+  case .tinyASR:return "Russian, English and Ukrainian"
   case .whisper:return "99 languages, including English, Russian, Spanish, Chinese and Korean"
   case .parakeet:return "25 European languages, including English, Russian, Spanish, French and German"
   case .senseVoice:return "Chinese, English, Japanese, Korean and Cantonese"
@@ -39,7 +60,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   }
  }
  var size:String { ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file) }
- static var catalog:[SpeechModel] { [.gigaAMV4RNNT,.gigaAMV4CTC,.gigaAM,.tOne,.ctc,.whisperTiny]+expanded }
+ static var catalog:[SpeechModel] { [.tinyASR,.gigaAMV4RNNT,.gigaAMV4CTC,.gigaAM,.tOne,.ctc,.whisperTiny]+expanded }
  static let gigaAMV4RNNT:SpeechModel = {
   let base="https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/00936113c4ccdb679da0212ebdef8e52b73aac48/rnnt-streaming-640ms/"
   let artifacts:[(String,String,Int64)] = [
@@ -50,6 +71,16 @@ struct SpeechModel: Codable, Sendable, Identifiable {
    ("tokens.e2e.txt","4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923",9982)
   ]
   return SpeechModel(id:"gigaam-v4-rnnt-streaming-int8",title:"GigaAM-v4 RNNT",license:"MIT",source:"ai-babai/gigaam-v4-onnx · 0093611",files:artifacts.map { ModelFile(name:$0.0,remote:base+$0.0,sha256:$0.1,bytes:$0.2) })
+ }()
+ static let tinyASR:SpeechModel = {
+  let base="https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/"
+  let artifacts:[(String,String,String,Int64)] = [
+   ("model.tzf.gz","en-ru-uk.tzf.gz","5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",33400935),
+   ("silero_vad.onnx.gz","silero_vad.onnx.gz","4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",1936861),
+   ("tinylid.bin.gz","tinylid.bin.gz","40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",3877996),
+   ("tinypar.tpar.gz","tinypar.tpar.gz","cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50",714826)
+  ]
+  return SpeechModel(id:"tinyasr-en-ru-uk",title:"TinyASR · Telegram",license:"GPL-3.0",source:"TelegramMessenger/TinyASR · 7a22af6",files:artifacts.map { ModelFile(name:$0.0,remote:base+$0.1,sha256:$0.2,bytes:$0.3) })
  }()
  static let gigaAMV4CTC = SpeechModel(id:"gigaam-v4-ctc-int8",title:"GigaAM-v4 CTC",license:"MIT",source:"Altushkins/GigaAM-v4-onnx · 87a0325",files:[
  ModelFile(name:"model.onnx",remote:"https://huggingface.co/Altushkins/GigaAM-v4-onnx/resolve/87a0325922b703c1ab54bea525163f90880d3358/gigaam-v4-ru-en/model.int8.onnx",sha256:"17667dcd9f5244a6b58fed7c15882e287ae883b609a03b6b6c2485e7e45560ac",bytes:240292346),
