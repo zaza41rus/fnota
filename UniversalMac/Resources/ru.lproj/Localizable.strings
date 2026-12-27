@@ -359,3 +359,5 @@
 
 "Check insertion · Dictation copied" = "Проверьте вставку · Текст в буфере";
 "Dictation copied · Paste with ⌘V" = "Текст в буфере · Вставьте через ⌘V";
+"Claude limits" = "Лимиты Claude";
+"Opens Claude Usage in your browser" = "Открывает статистику Claude в браузере";

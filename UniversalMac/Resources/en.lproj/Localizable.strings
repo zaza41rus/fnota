@@ -224,3 +224,5 @@
 "Reset: %@" = "Reset: %@";
 "Opens ChatGPT Usage in your browser" = "Opens ChatGPT Usage in your browser";
 "Expires in %@" = "Expires in %@";
+"Claude limits" = "Claude limits";
+"Opens Claude Usage in your browser" = "Opens Claude Usage in your browser";

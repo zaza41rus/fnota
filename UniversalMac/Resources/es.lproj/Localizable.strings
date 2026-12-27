@@ -356,3 +356,5 @@
 "Reset: %@" = "Restablecimiento: %@";
 "Opens ChatGPT Usage in your browser" = "Abre la página de uso de ChatGPT en el navegador";
 "Expires in %@" = "Caduca en %@";
+"Claude limits" = "Límites de Claude";
+"Opens Claude Usage in your browser" = "Abre el uso de Claude en el navegador";

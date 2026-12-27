@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added Claude limits to the menu and menu bar when Claude Code is installed and signed in with a subscription. With Codex also running, the menu bar shows both numbers, Codex first.
 - Fn key combinations such as Fn+Delete no longer start dictation. If another key follows within a second of pressing Fn, fnota discards the recording.
 - Dictation now works when the audio output has no mute control, as with some HDMI and USB devices. Sound keeps playing on those outputs.
 
