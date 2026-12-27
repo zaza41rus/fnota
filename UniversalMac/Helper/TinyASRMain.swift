@@ -121,6 +121,7 @@ private final class LanguageDetector {
 private struct LiveWord:Decodable {
  let text:String;let start:Double;let end:Double
  var middle:Double { (start+end)/2 }
+ var letters:String { text.lowercased().replacingOccurrences(of:"ё",with:"е").filter { $0.isLetter || $0.isNumber } }
 }
 private struct LiveEvent:Decodable { let type:String;let words:[LiveWord]?;let open:[LiveWord]? }
 
@@ -135,6 +136,7 @@ private final class LiveDictation {
  private var waiting:[Float] = []
  private var checked = 0
  private var emittedUntil = -1.0
+ private var emitted:[LiveWord] = []
  private var previous:[LiveWord]?
 
  init(_ folder:URL,byWords:Bool) throws {
@@ -154,6 +156,7 @@ private final class LiveDictation {
   waiting = []
   checked = 0
   emittedUntil = -1
+  emitted = []
   previous = nil
  }
 
@@ -205,9 +208,9 @@ private final class LiveDictation {
   return (try? JSONDecoder().decode([LiveEvent].self,from:Data(String(cString:json).utf8))) ?? []
  }
  private func newWords(_ event:LiveEvent)->[String] {
-  var result:[String] = []
+  var result:[LiveWord] = []
   if event.type == "commit",let words = event.words,let last = words.last {
-   result = words.filter { $0.middle > emittedUntil }.map(\.text)
+   result = words.filter { $0.middle > emittedUntil }
    emittedUntil = max(emittedUntil,last.end)
    previous = nil
   } else if byWords,event.type == "partial",let open = event.open,!open.isEmpty {
@@ -215,13 +218,22 @@ private final class LiveDictation {
    if let previous {
     for word in open.dropLast(3) where word.middle > emittedUntil {
      guard previous.contains(where:{ $0.text == word.text && abs($0.end-word.end) < 0.5 }) else { break }
-     result.append(word.text)
+     result.append(word)
      emittedUntil = word.end
     }
    }
    previous = open
   }
-  return result
+  // A new pass can move a word slightly later, so it looks new although it is already out.
+  if let last = emitted.last {
+   for count in stride(from:min(result.count,emitted.count),to:0,by:-1)
+   where result.prefix(count).map(\.letters) == emitted.suffix(count).map(\.letters) {
+    if result[count-1].end-last.end < 0.4 { result.removeFirst(count) }
+    break
+   }
+  }
+  emitted = Array((emitted+result).suffix(4))
+  return result.map(\.text)
  }
 
  func feed(_ samples:[Float],rate:Double,finished:Bool)->String? {

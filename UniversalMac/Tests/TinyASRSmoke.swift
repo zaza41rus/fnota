@@ -11,6 +11,7 @@ private final class UpdateLog:@unchecked Sendable {
 /// Downloads the model as the app does, then recognizes macOS voices with the bundled helper.
 @main struct TinyASRSmoke {
  @MainActor static func main() async throws {
+  setvbuf(stdout,nil,_IOLBF,0)
   let root = FileManager.default.temporaryDirectory.appendingPathComponent("tinyasr-smoke-"+UUID().uuidString,isDirectory:true)
   try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
   defer { try? FileManager.default.removeItem(at:root) }
@@ -91,6 +92,8 @@ private final class UpdateLog:@unchecked Sendable {
    print("live",insertion.rawValue,"loaded in",loaded,"finished in",released.duration(to:.now),"→",words.joined(separator:" "))
    for (at,count) in log.entries { print("  \(at): \(count) words") }
    precondition(!live.interrupted && text.contains("погода") && text.components(separatedBy:"ужин").count == 2 && text.contains("завтра"),text)
+   let plain = words.map { $0.lowercased().filter(\.isLetter) }
+   precondition(!zip(plain,plain.dropFirst()).contains { $0 == $1 },"repeated word: \(text)")
    precondition(log.entries.count >= (insertion == .words ? 4 : 1),"not live: \(log.entries)")
   }
 
