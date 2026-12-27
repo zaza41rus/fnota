@@ -19,7 +19,7 @@ audio="${1:-$PWD/dist.noindex/probe.aiff}"
 test -s "$audio"
 clang -O2 -c NativeCore/NativeBridge.c -o "$work/speech.o"
 for test in IsolationSmoke IsolationRecoverySmoke; do
- swiftc -O -D FNOTA_ISOLATED Services/InferenceProcess.swift Models/ModelManifest.swift \
+ swiftc -O -D FNOTA_ISOLATED Services/InferenceProcess.swift Models/ModelManifest.swift Models/InferenceChunks.swift \
   Services/{Localization,SpeechEngine,TranslationEngine,BPETokenizer}.swift "Tests/$test.swift" \
   -import-objc-header NativeCore/include/NativeBridge.h "$work/speech.o" \
   -L "$app/Frameworks" -lsherpa-onnx-c-api -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$work/MacOS/$test"

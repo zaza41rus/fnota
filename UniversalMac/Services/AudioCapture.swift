@@ -7,7 +7,22 @@ final class AudioWriter: @unchecked Sendable {
  func append(_ buffer:AVAudioPCMBuffer) { lock.lock(); defer { lock.unlock() }; do { try file.write(from:buffer) } catch { failure = error } }
 }
 @MainActor final class AudioCapture {
- private let engine = AVAudioEngine()
+ private var engine = AVAudioEngine()
+ private var capturing = false
+ private var format:AVAudioFormat?
+ private var sink:AVAudioNodeTapBlock?
+ private var bufferSize:AVAudioFrameCount = 4096
+ private var recovery:Task<Void,Never>?
+ private var configurationObserver:NSObjectProtocol?
+ /// The microphone went away and no other one could take over.
+ var onInterrupted:(()->Void)?
+ init() {
+  configurationObserver = NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:nil,queue:nil) { [weak self] note in
+   let source = (note.object as AnyObject?).map(ObjectIdentifier.init)
+   // The engine must not be released inside its own notification.
+   Task { @MainActor in self?.configurationChanged(source) }
+  }
+ }
  private let outputMute = OutputMute()
  private var writer: AudioWriter?
  private var recordingURL: URL?
@@ -16,6 +31,9 @@ final class AudioWriter: @unchecked Sendable {
  }
  nonisolated private static func liveTap(_ session:LiveSpeechSession) -> AVAudioNodeTapBlock {
   { buffer,_ in session.accept(buffer) }
+ }
+ nonisolated private static func adaptedTap(_ sink:@escaping AVAudioNodeTapBlock,_ adapter:FormatAdapter) -> AVAudioNodeTapBlock {
+  { buffer,time in if let converted = adapter.convert(buffer) { sink(converted,time) } }
  }
  nonisolated private static func meteredTap(
   _ sink:@escaping AVAudioNodeTapBlock,level:@escaping @Sendable (Float)->Void
@@ -64,8 +82,14 @@ final class AudioWriter: @unchecked Sendable {
    recordingURL = url
    block = Self.tap(sink)
   }
-  node.installTap(onBus:0,bufferSize:live == nil ? 4096 : 2048,format:format,block:Self.meteredTap(block,level:level))
-  do { try outputMute.begin(); try engine.start() }
+  bufferSize = live == nil ? 4096 : 2048
+  let metered = Self.meteredTap(block,level:level)
+  self.format = format
+  sink = metered
+  node.installTap(onBus:0,bufferSize:bufferSize,format:format,block:metered)
+  outputMute.begin()
+  capturing = true
+  do { try engine.start() }
   catch {
    stopCapture()
    writer = nil
@@ -74,7 +98,45 @@ final class AudioWriter: @unchecked Sendable {
    throw error
   }
  }
+ private func configurationChanged(_ source:ObjectIdentifier?) {
+  guard source == ObjectIdentifier(engine) else { return }
+  // Between recordings, start the next one with the current microphone format.
+  guard capturing else { engine = AVAudioEngine();return }
+  guard recovery == nil,!engine.isRunning else { return }
+  recovery = Task {
+   defer { recovery = nil }
+   for _ in 0..<8 {
+    try? reconnect()
+    // Bluetooth devices can change format again just after connecting.
+    try? await Task.sleep(for:.milliseconds(250))
+    guard capturing,!Task.isCancelled else { return }
+    if engine.isRunning { return }
+   }
+   onInterrupted?()
+  }
+ }
+ private func reconnect() throws {
+  guard let format,let sink else { return }
+  engine.stop()
+  engine.inputNode.removeTap(onBus:0)
+  engine = AVAudioEngine()
+  let node = engine.inputNode;let current = node.outputFormat(forBus:0)
+  guard current.sampleRate > 0,current.channelCount > 0 else { throw AppFailure.message("Microphone unavailable") }
+  let block:AVAudioNodeTapBlock
+  if current == format { block = sink }
+  else {
+   guard let adapter = FormatAdapter(from:current,to:format) else { throw AppFailure.message("Microphone unavailable") }
+   block = Self.adaptedTap(sink,adapter)
+  }
+  node.installTap(onBus:0,bufferSize:bufferSize,format:current,block:block)
+  outputMute.follow()
+  try engine.start()
+ }
  func stopCapture() {
+  capturing = false
+  recovery?.cancel()
+  format = nil
+  sink = nil
   engine.stop()
   engine.inputNode.removeTap(onBus:0)
   outputMute.restore()

@@ -83,23 +83,27 @@ actor LocalTranslationEngine:TranslationEngine {
   defer { markUsed() }
   if let cached = cache[text] { return cached }
   guard let handle else { throw AppFailure.message("Model is not loaded") }
-  let tokenizer = NLTokenizer(unit:.sentence); tokenizer.string = text
-  var segments:[String] = []
-  tokenizer.enumerateTokens(in:text.startIndex..<text.endIndex) { range,_ in segments.append(String(text[range])); return true }
-  if segments.isEmpty { return text }
-  var result:[String] = []
-  for sentence in segments {
-   try Task.checkCancellation()
-   guard sentence.count <= 4000 else { throw AppFailure.message("Selection too long; select a smaller part") }
-   let encoded=bpe?.encode(sentence).joined(separator:"\n") ?? sentence
-   guard let raw = encoded.withCString({ bpe == nil ? UMTranslate(handle,$0) : UMTranslateTokens(handle,$0) }) else { throw AppFailure.message("Local translation failed") }
-   let output=String(cString:raw)
-   result.append(bpe?.decode(output.components(separatedBy:"\n")) ?? output); UMFree(raw)
-   #if FNOTA_INFERENCE_HELPER
-   try FileHandle.standardOutput.write(contentsOf:Data([32]))
-   #endif
+  let tokenizer = NLTokenizer(unit:.sentence)
+  var joined = ""
+  for line in InferenceChunks.lines(text) {
+   var segments:[String] = []
+   tokenizer.string = line.text
+   tokenizer.enumerateTokens(in:line.text.startIndex..<line.text.endIndex) { range,_ in segments.append(String(line.text[range])); return true }
+   if segments.isEmpty { joined += line.indent+line.text+line.ending;continue }
+   var result:[String] = []
+   for sentence in segments {
+    try Task.checkCancellation()
+    guard sentence.count <= 4000 else { throw AppFailure.message("Selection too long; select a smaller part") }
+    let encoded=bpe?.encode(sentence).joined(separator:"\n") ?? sentence
+    guard let raw = encoded.withCString({ bpe == nil ? UMTranslate(handle,$0) : UMTranslateTokens(handle,$0) }) else { throw AppFailure.message("Local translation failed") }
+    let output=String(cString:raw)
+    result.append(bpe?.decode(output.components(separatedBy:"\n")) ?? output); UMFree(raw)
+    #if FNOTA_INFERENCE_HELPER
+    try FileHandle.standardOutput.write(contentsOf:Data([32]))
+    #endif
+   }
+   joined += line.indent+result.joined(separator:" ")+line.ending
   }
-  let joined = result.joined(separator:" ")
   let bytes = text.utf8.count + joined.utf8.count
   if bytes <= 128*1024 {
    if cache.count >= 1000 || cacheBytes + bytes > 2*1024*1024 {

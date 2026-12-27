@@ -48,14 +48,18 @@ import Carbon
   task=Task {
    defer { busy=false }
    for (id,name) in live {
-    if Self.automation(id,request:false)==noErr { probe(id:id,name:name) }
+    if await Self.permission(id,request:false)==noErr { await probe(id:id,name:name) }
     else { problems[id]="\(name): \(L("Browser automation permission is needed."))" }
     await Task.yield()
    }
   }
  }
- private func probe(id:String,name:String) {
-  do { try BrowserTranslation().checkAccess(browserName:name);problems[id]=nil }
+ /// The system prompt blocks its caller until the user answers.
+ private static func permission(_ id:String,request:Bool) async -> OSStatus {
+  await Task.detached { automation(id,request:request) }.value
+ }
+ private func probe(id:String,name:String) async {
+  do { try await BrowserTranslation().checkAccess(browserName:name);problems[id]=nil }
   catch { problems[id]=error.localizedDescription }
  }
  func runSetup(voice:Bool,translation:Bool) {
@@ -83,7 +87,7 @@ import Carbon
    var automationDenied=false
    if translation {
     for (id,name) in runningBrowsers() {
-     if Self.automation(id,request:true)==noErr { probe(id:id,name:name) }
+     if await Self.permission(id,request:true)==noErr { await probe(id:id,name:name) }
      else { automationDenied=true;problems[id]="\(name): \(L("Allow browser automation in macOS Settings → Privacy & Security → Automation."))" }
      await Task.yield()
     }

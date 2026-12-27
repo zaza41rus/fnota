@@ -4,6 +4,7 @@ import AppKit
 struct AppMenu:View {
  @Bindable var state:AppState
  let codexLimits:CodexLimitsMonitor
+ let claudeLimits:ClaudeLimitsMonitor
  let openSettings: (String) -> Void
  let closePopover: () -> Void
  @State private var choosingAwakeOptions = false
@@ -15,7 +16,14 @@ struct AppMenu:View {
   VStack(spacing:0) {
    awakeRow
    if codexLimits.isRunning {
-    CodexLimitsView(monitor:codexLimits,closePopover:closePopover)
+    LimitsView(title:"Codex limits",hint:"Opens ChatGPT Usage in your browser",
+               usagePage:"https://chatgpt.com/settings/usage",
+               snapshot:codexLimits.snapshot,now:codexLimits.now,closePopover:closePopover)
+   }
+   if let snapshot = claudeLimits.snapshot {
+    LimitsView(title:"Claude limits",hint:"Opens Claude Usage in your browser",
+               usagePage:"https://claude.ai/settings/usage",
+               snapshot:snapshot,now:claudeLimits.now,closePopover:closePopover)
    }
    if showingDetails { featureDetails }
    detailsDivider
@@ -29,6 +37,7 @@ struct AppMenu:View {
   .fixedSize(horizontal:false,vertical:true)
   .environment(\.locale,Locale(identifier:state.uiLanguage))
   .onChange(of:codexLimits.isRunning) { editingShortcut = nil }
+  .onChange(of:claudeLimits.snapshot == nil) { editingShortcut = nil }
   .onAppear { state.translationModels.refreshInstalled();state.refreshSystemState() }
  }
 

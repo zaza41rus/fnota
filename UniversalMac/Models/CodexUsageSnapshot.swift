@@ -65,6 +65,12 @@ struct UsageSnapshot: Equatable, Sendable {
             ?? fiveHour ?? weekly
     }
 
+    init(fiveHour: UsageWindow?, weekly: UsageWindow?) {
+        self.fiveHour = fiveHour
+        self.weekly = weekly
+        resetCredits = nil
+    }
+
     init(result: RateLimitsResult) throws {
         guard let bucket = result.codexBucket else { throw UsageDataError.missingCodexLimit }
         let windows = [bucket.primary, bucket.secondary].compactMap { $0 }

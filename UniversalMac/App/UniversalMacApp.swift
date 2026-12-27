@@ -16,11 +16,12 @@ import SwiftUI
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
  private let state = AppState()
  private let codexLimits = CodexLimitsMonitor()
+ private let claudeLimits = ClaudeLimitsMonitor()
  private let statusItem = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
  private let popover = NSPopover()
  private var menuAnchor: NSPanel?
  private var settingsWindow: NSWindow?
- private var previousStatus: (label:String?, awake:Bool)?
+ private var previousStatus: (items:[StatusLimitsImage.Item], awake:Bool)?
 
  func applicationDidFinishLaunching(_ notification: Notification) {
   NSApp.setActivationPolicy(.accessory)
@@ -28,6 +29,7 @@ import SwiftUI
   configureAppCommands()
   state.startServices()
   codexLimits.start()
+  claudeLimits.start()
   observeStatus()
   if CommandLine.arguments.contains("--register-login-item") { state.login(true) }
   if CommandLine.arguments.contains("--configure-feature-permissions") {
@@ -50,7 +52,7 @@ import SwiftUI
 
  private func configureMenu() {
   let host = NSHostingController(rootView:
-   AppMenu(state:state,codexLimits:codexLimits,openSettings:{ [weak self] in self?.showSettings($0) },
+   AppMenu(state:state,codexLimits:codexLimits,claudeLimits:claudeLimits,openSettings:{ [weak self] in self?.showSettings($0) },
            closePopover:{ [weak self] in self?.popover.performClose(nil) })
    )
   host.sizingOptions = [.preferredContentSize]
@@ -73,6 +75,7 @@ import SwiftUI
   } else if let button = statusItem.button {
    NSApp.activate()
    codexLimits.menuWillOpen()
+   claudeLimits.menuWillOpen()
    if let host = popover.contentViewController {
     popover.contentSize = host.view.fittingSize
    }
@@ -182,50 +185,56 @@ import SwiftUI
  }
 
  private func updateStatusButton() {
-  let status = statusValue
+  // Same order as in the menu; the tooltip names each number.
+  let limits = [
+   codexLimits.isRunning ? statusValue(.codex,"Codex",codexLimits.snapshot,now:codexLimits.now) : nil,
+   statusValue(.claude,"Claude",claudeLimits.snapshot,now:claudeLimits.now)
+  ].compactMap { $0 }
   let awake = state.sleep.active
-  let label = codexLimits.isRunning ? status?.label : nil
+  let items = limits.map(\.item)
   let appName = Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "fnota"
-  let title = [appName,awake ? L("Keep macOS awake") : nil,status?.description]
-   .compactMap { $0 }.joined(separator:" · ")
+  let title = ([appName,awake ? L("Keep macOS awake") : nil]
+   .compactMap { $0 } + limits.map(\.description)).joined(separator:" · ")
   _ = state.uiLanguage
   guard let button = statusItem.button else { return }
-  if previousStatus?.label != label || previousStatus?.awake != awake {
-   Self.styleStatusButton(button, label:label, awake:awake)
-   previousStatus = (label,awake)
+  if previousStatus?.items != items || previousStatus?.awake != awake {
+   Self.styleStatusButton(button, items:items, awake:awake)
+   previousStatus = (items,awake)
    if popover.isShown {
     positionMenu(at:button,awake:awake)
    }
   }
   button.setAccessibilityLabel(title)
+  button.toolTip = limits.isEmpty ? nil : limits.map(\.description).joined(separator:"\n")
  }
 
- private var statusValue: (label:String, description:String)? {
-  guard let window = codexLimits.snapshot?.statusItemWindow else { return nil }
+ private func statusValue(_ kind:StatusLimitsImage.Service,_ service:String,_ snapshot:UsageSnapshot?,now:Date) -> (item:StatusLimitsImage.Item, description:String)? {
+  guard let window = snapshot?.statusItemWindow else { return nil }
   let title = L(window.windowDurationMins == 300 ? "5 hours" : "Week")
-  if let reset = window.resetDate, reset <= codexLimits.now { return nil }
+  if let reset = window.resetDate, reset <= now { return nil }
   if window.usedPercent >= 100, let reset = window.resetDate {
-   let minutes = Int(ceil(reset.timeIntervalSince(codexLimits.now) / 60))
+   let minutes = Int(ceil(reset.timeIntervalSince(now) / 60))
    let label = String(format:"%d:%02d",minutes / 60,minutes % 60)
    let duration = Duration.seconds(Double(minutes) * 60).formatted(
     .units(allowed:[.hours,.minutes],width:.wide).locale(Locale(identifier:state.uiLanguage)))
-   return (label,"Codex · \(title) · \(String(format:L("resets in %@"),duration))")
+   return (.init(service:kind,label:label),"\(service) · \(title) · \(String(format:L("resets in %@"),duration))")
   }
-  return ("\(window.remainingPercent)","Codex · \(title) · \(String(format:L("%lld%% left"),Int64(window.remainingPercent)))")
+  return (.init(service:kind,label:"\(window.remainingPercent)"),"\(service) · \(title) · \(String(format:L("%lld%% left"),Int64(window.remainingPercent)))")
  }
 
- private static func styleStatusButton(_ button:NSStatusBarButton, label:String?, awake:Bool) {
-  let renderer = ImageRenderer(content:
-   Text(verbatim:label ?? "fn")
-    .font(label == nil ? .system(size:14,weight:.medium,design:.rounded)
-                       : .system(size:12,weight:.medium).monospacedDigit())
-    .foregroundStyle(.white)
-    .fixedSize()
-  )
-  renderer.scale = button.window?.backingScaleFactor ?? 2
-  let image = renderer.nsImage
-  image?.isTemplate = !awake
-  button.image = image
+ private static func styleStatusButton(_ button:NSStatusBarButton, items:[StatusLimitsImage.Item], awake:Bool) {
+  if items.isEmpty {
+   let renderer = ImageRenderer(content:
+    Text(verbatim:"fn")
+     .font(.system(size:14,weight:.medium,design:.rounded))
+     .foregroundStyle(.white)
+     .fixedSize()
+   )
+   renderer.scale = button.window?.backingScaleFactor ?? 2
+   let image = renderer.nsImage
+   image?.isTemplate = !awake
+   button.image = image
+  } else { button.image = StatusLimitsImage.make(items,awake:awake) }
   // Tint the button's own backing layer, keeping AppKit's hit area and spacing.
   button.wantsLayer = true
   button.layer?.cornerRadius = awake ? button.bounds.height / 2 : 0

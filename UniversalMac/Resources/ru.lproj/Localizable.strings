@@ -359,3 +359,22 @@
 
 "Check insertion · Dictation copied" = "Проверьте вставку · Текст в буфере";
 "Dictation copied · Paste with ⌘V" = "Текст в буфере · Вставьте через ⌘V";
+"Claude limits" = "Лимиты Claude";
+"Opens Claude Usage in your browser" = "Открывает статистику Claude в браузере";
+"Check insertion. Full dictation copied." = "Проверьте вставку. Вся диктовка в буфере.";
+"Check insertion before pasting. Unconfirmed words copied." = "Проверьте вставку. Неподтверждённые слова в буфере.";
+"Recognition stopped. Only words recognized before the interruption were recovered." = "Распознавание прервалось. Сохранены только слова, распознанные до сбоя.";
+"Microphone disconnected. Recognizing what was recorded." = "Микрофон отключён. Распознаём то, что записано.";
+"Select text in this application. Full-page translation is available in Safari and Chrome." = "Выделите текст в этой программе. Страницы целиком переводятся в Safari и Chrome.";
+"No text available for translation" = "Нет текста для перевода";
+"The page changed; translation stopped" = "Страница изменилась, перевод остановлен";
+"The page is too large. Select a part of it." = "Страница слишком большая. Выделите её часть.";
+"The browser is not responding. Try again." = "Браузер не отвечает. Попробуйте ещё раз.";
+"Translation error in %@: %@" = "Ошибка перевода в %@: %@";
+"Open a page in Safari or Google Chrome" = "Откройте страницу в Safari или Google Chrome";
+"Allow microphone access in macOS Settings." = "Разрешите доступ к микрофону в настройках macOS.";
+"Microphone unavailable" = "Микрофон недоступен";
+"Recording too short" = "Запись слишком короткая";
+"Selection too long; select a smaller part" = "Слишком длинный фрагмент. Выделите часть поменьше.";
+"Local inference timed out" = "Локальная модель не ответила вовремя";
+"Local inference helper stopped unexpectedly" = "Локальная модель неожиданно остановилась";

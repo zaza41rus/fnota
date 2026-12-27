@@ -1,5 +1,16 @@
 # Changelog
 
+## fnota 0.1.4
+
+- Added Claude limits to the menu and menu bar when Claude Code is installed and signed in with a subscription. With Codex also running, the menu bar shows both numbers. A black dot (white on a dark menu bar) marks Codex and an orange dot marks Claude.
+- Fn key combinations such as Fn+Delete no longer start dictation. If another key follows within a second of pressing Fn, fnota discards the recording.
+- Dictation now works when the audio output has no mute control, as with some HDMI and USB devices. Sound keeps playing on those outputs.
+- fnota now shows a short message when something needs attention: dictation was copied but not inserted, access is missing, or translation failed. Translations of text that cannot be replaced appear there too.
+- Translating selected text keeps line breaks and indentation.
+- Page translation no longer blocks fnota while the browser is busy. It continues in its tab when you switch to another one.
+- Long recordings are split at a quiet moment instead of exactly every 25 seconds.
+- Dictation continues when the microphone changes, as when headphones disconnect. If no microphone is left, fnota recognizes what was recorded.
+
 ## fnota 0.1.3
 
 - Recover Codex limits after a missed launch notification at login. Check again when the menu opens and once a minute while Codex is unavailable.

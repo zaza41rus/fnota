@@ -1,26 +1,30 @@
 import SwiftUI
 
-struct CodexLimitsView: View {
-    let monitor: CodexLimitsMonitor
+struct LimitsView: View {
+    let title: LocalizedStringKey
+    let hint: LocalizedStringKey
+    let usagePage: String
+    let snapshot: UsageSnapshot?
+    let now: Date
     let closePopover: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let fiveHour = currentWindow(monitor.snapshot?.fiveHour)
-        let weekly = currentWindow(monitor.snapshot?.weekly)
-        let resets = monitor.snapshot?.resetCredits
+        let fiveHour = currentWindow(snapshot?.fiveHour)
+        let weekly = currentWindow(snapshot?.weekly)
+        let resets = snapshot?.resetCredits
         let count = max(0, resets?.availableCount ?? 0)
         let expiry = count > 0 ? nextExpiry(resets?.credits) : nil
         return Button {
-            guard let url = URL(string: "https://chatgpt.com/settings/usage") else { return }
+            guard let url = URL(string: usagePage) else { return }
             closePopover()
             openURL(url)
         } label: {
             HStack(alignment: .center) {
-                Text("Codex limits").offset(y: -1)
+                Text(title).offset(y: -1)
                 Spacer()
-                CodexLimitRing(
+                LimitRing(
                     fiveHour: fiveHour?.remainingPercent,
                     weekly: weekly?.remainingPercent,
                     fiveHourTimer: countdown(to: fiveHour?.resetDate, width: .narrow) ?? "—",
@@ -34,35 +38,35 @@ struct CodexLimitsView: View {
         }
         .buttonStyle(.plain)
         .padding(.vertical, 8)
-        .accessibilityLabel(Text("Codex limits"))
+        .accessibilityLabel(Text(title))
         .accessibilityValue(Text(verbatim: [
             spokenLimit("5 hours", window: fiveHour),
             spokenLimit("Week", window: weekly),
             count > 0 ? "\(L("Available resets")) \(count.formatted(.number.locale(locale)))" : nil,
             countdown(to: expiry, width: .wide).map { String(format: L("Expires in %@"), $0) }
         ].compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityHint(Text("Opens ChatGPT Usage in your browser"))
+        .accessibilityHint(Text(hint))
     }
 
     private func nextExpiry(_ credits: [ResetCredit]?) -> Date? {
         credits?.filter { $0.status == "available" }
             .compactMap(\.expiresAt)
             .map(Date.init(timeIntervalSince1970:))
-            .filter { $0 > monitor.now }
+            .filter { $0 > now }
             .min()
     }
 
     private func countdown(to date: Date?, width: Duration.UnitsFormatStyle.UnitWidth) -> String? {
-        guard let date, date > monitor.now else { return nil }
-        let minutes = ceil(date.timeIntervalSince(monitor.now) / 60)
+        guard let date, date > now else { return nil }
+        let minutes = ceil(date.timeIntervalSince(now) / 60)
         return Duration.seconds(minutes * 60).formatted(
             .units(allowed: [.days, .hours, .minutes], width: width, maximumUnitCount: 2).locale(locale)
         )
     }
 
     private func expiryRows(for date: Date?) -> [String] {
-        guard let date, date > monitor.now else { return [] }
-        let seconds = date.timeIntervalSince(monitor.now)
+        guard let date, date > now else { return [] }
+        let seconds = date.timeIntervalSince(now)
         let hours = Int(seconds / 3_600)
         let days = hours / 24
         let hourText = Duration.seconds((hours % 24) * 3_600)
@@ -84,12 +88,12 @@ struct CodexLimitsView: View {
     }
 
     private func currentWindow(_ window: UsageWindow?) -> UsageWindow? {
-        guard let window, window.resetDate.map({ $0 <= monitor.now }) != true else { return nil }
+        guard let window, window.resetDate.map({ $0 <= now }) != true else { return nil }
         return window
     }
 }
 
-private struct CodexLimitRing: View {
+private struct LimitRing: View {
     let fiveHour: Int?
     let weekly: Int?
     let fiveHourTimer: String
