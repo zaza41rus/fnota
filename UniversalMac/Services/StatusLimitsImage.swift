@@ -1,6 +1,6 @@
 import AppKit
 
-/// Remaining limits for the menu bar: a dot per service, black for Codex and orange for Claude.
+/// Remaining limits for the menu bar: a dot per service, black or white for Codex and orange for Claude.
 enum StatusLimitsImage {
  enum Service:String { case codex,claude }
  struct Item:Equatable { let service:Service;let label:String }
@@ -22,15 +22,10 @@ enum StatusLimitsImage {
      x += spacing*2+1
     }
     let circle = NSRect(x:x,y:(height-dot)/2,width:dot,height:dot)
-    (item.service == .codex ? NSColor.black : NSColor.systemOrange).setFill()
+    // Black would vanish on a dark menu bar, so Codex turns white there.
+    let codex:NSColor = dark && !awake ? .white : .black
+    (item.service == .codex ? codex : .systemOrange).setFill()
     NSBezierPath(ovalIn:circle).fill()
-    if item.service == .codex,dark,!awake {
-     // A black dot needs an outline on a dark menu bar.
-     NSColor.white.setStroke()
-     let outline = NSBezierPath(ovalIn:circle.insetBy(dx:0.5,dy:0.5))
-     outline.lineWidth = 1
-     outline.stroke()
-    }
     x += dot+gap
     // Center the digits rather than the line box.
     (item.label as NSString).draw(at:NSPoint(x:x,y:(height-font.capHeight)/2+font.descender),withAttributes:[.font:font,.foregroundColor:text])
