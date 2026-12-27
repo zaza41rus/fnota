@@ -14,6 +14,8 @@ Place these arm64 artifacts under `UniversalMac/Vendor`. The Xcode project and p
 
 A fresh clone requires you to prepare these libraries. With CMake and Ninja installed, run `bash UniversalMac/script/build_sherpa_gigaam.sh` to build the pinned sherpa-onnx revision and stage it with ONNX Runtime. Check custom library load paths with `otool -L`. The build script updates the CTranslate2 install name to point inside the app bundle.
 
+Install [Rust](https://rustup.rs) as well. The build script fetches a pinned revision of [tinyasr](https://github.com/dkaraush/tinyasr) into `Vendor/tinyasr` and builds it for the separate `fnota-tinyasr` program.
+
 ```sh
 FNOTA_CONFIGURATION=Release bash UniversalMac/script/build_and_run.sh --build-only
 ```

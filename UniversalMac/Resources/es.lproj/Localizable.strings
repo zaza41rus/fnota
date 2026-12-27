@@ -377,3 +377,5 @@
 "Local inference helper stopped unexpectedly" = "El modelo local se detuvo inesperadamente";
 "Check insertion · Dictation copied" = "Comprueba la inserción · Dictado copiado";
 "Dictation copied · Paste with ⌘V" = "Dictado copiado · Pega con ⌘V";
+"Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language." = "Experimental. Modelo muy pequeño y rápido, con puntuación y párrafos. Cada grabación se reconoce en un solo idioma.";
+"Russian, English and Ukrainian" = "Ruso, inglés y ucraniano";

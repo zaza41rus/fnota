@@ -35,6 +35,7 @@ cp "$ICON_OUTPUT/Assets.car" "$APP/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$APP/Contents/Info.plist"
 rm -r "$ICON_OUTPUT"
 bash "$ROOT_DIR/script/build_inference.sh" "$APP"
+bash "$ROOT_DIR/script/build_tinyasr.sh" "$APP/Contents/MacOS/fnota-tinyasr"
 bash "$ROOT_DIR/script/build_speech_worker.sh" "$APP/Contents/MacOS/fnota-speech-worker"
 swiftc -O "$ROOT_DIR/Helper/LeasePolicy.swift" "$ROOT_DIR/Helper/main.swift" -o "$APP/Contents/Resources/fnota-lid-helper"
 if [[ "$CONFIGURATION" == Release ]]; then

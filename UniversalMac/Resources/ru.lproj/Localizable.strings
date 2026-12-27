@@ -378,3 +378,5 @@
 "Selection too long; select a smaller part" = "Слишком длинный фрагмент. Выделите часть поменьше.";
 "Local inference timed out" = "Локальная модель не ответила вовремя";
 "Local inference helper stopped unexpectedly" = "Локальная модель неожиданно остановилась";
+"Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language." = "Экспериментальная. Очень маленькая и быстрая модель, расставляет знаки препинания и абзацы. Каждая запись распознаётся на одном языке.";
+"Russian, English and Ukrainian" = "Русский, английский и украинский";

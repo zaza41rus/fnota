@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added TinyASR as an experimental dictation model for Russian, English and Ukrainian. The download is about 40 MB. fnota picks the language of each recording, and considers Ukrainian only when it is among your macOS languages.
+
 ## fnota 0.1.5
 
 - The Codex dot in the menu bar stays white when Keep awake is on.

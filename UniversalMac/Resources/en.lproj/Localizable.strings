@@ -245,3 +245,5 @@
 "Local inference helper stopped unexpectedly" = "Local inference helper stopped unexpectedly";
 "Check insertion · Dictation copied" = "Check insertion · Dictation copied";
 "Dictation copied · Paste with ⌘V" = "Dictation copied · Paste with ⌘V";
+"Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language." = "Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language.";
+"Russian, English and Ukrainian" = "Russian, English and Ukrainian";

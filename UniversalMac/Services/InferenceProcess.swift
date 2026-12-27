@@ -15,7 +15,14 @@ struct InferenceReply: Codable {
 // Owned by one actor. A worker handles only one request at a time. Cancellation
 // tears down the channel so stale output cannot be used by the next request.
 final class InferenceProcess {
- enum Kind:String { case batch, translation }
+ enum Kind:String {
+  case batch, translation, tinyASR
+  var executable:String { self == .tinyASR ? "fnota-tinyasr" : "fnota-inference" }
+  /// The bundled program that recognizes a finished recording with this model.
+  static func recognizing(_ modelFolder:URL)->Kind {
+   SpeechModel.catalog.first { $0.id == modelFolder.lastPathComponent }?.architecture == .tinyASR ? .tinyASR : .batch
+  }
+ }
  private let process = Process()
  private let writer = Pipe()
  private let reader = Pipe()
@@ -27,7 +34,7 @@ final class InferenceProcess {
   guard let directory = Bundle.main.executableURL?.deletingLastPathComponent() else {
    throw AppFailure.message("Cannot locate local inference helper")
   }
-  process.executableURL = directory.appendingPathComponent("fnota-inference")
+  process.executableURL = directory.appendingPathComponent(kind.executable)
   process.arguments = [kind.rawValue]
   process.standardInput = writer
   process.standardOutput = reader

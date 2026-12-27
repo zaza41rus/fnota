@@ -8,7 +8,7 @@ actor GigaAMEngine: SpeechEngine {
  func transcribe(file:URL,modelFolder:URL) async throws -> String {
   #if FNOTA_ISOLATED
   try Task.checkCancellation()
-  let worker = try InferenceProcess(.batch)
+  let worker = try InferenceProcess(.recognizing(modelFolder))
   defer { worker.stop() }
   return try worker.request(folder:modelFolder,input:file.path)
   #else

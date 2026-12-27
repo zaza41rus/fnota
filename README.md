@@ -47,6 +47,6 @@ Download the ZIP from [Releases](https://github.com/zaza41rus/fnota/releases), u
 
 To get the source, choose **Code → Download ZIP** or run `git clone https://github.com/zaza41rus/fnota.git`. Use **Fork** to start your own version. For bug reports, include your macOS version, the affected app, and steps to reproduce. Use sample text and remove personal data from logs.
 
-fnota's original code is available under the [MIT License](LICENSE). You can use, modify, and redistribute it while preserving the copyright and license notices. Third-party code, word lists, native libraries, and downloadable models retain their own terms. [Third-party notices](UniversalMac/Resources/THIRD_PARTY.md)
+fnota's original code is available under the [MIT License](LICENSE). You can use, modify, and redistribute it while preserving the copyright and license notices. The bundled `fnota-tinyasr` program is an exception: it links the tinyasr library and is distributed under GPL-3.0-or-later. Third-party code, word lists, native libraries, and downloadable models retain their own terms. [Third-party notices](UniversalMac/Resources/THIRD_PARTY.md)
 
 The software is provided as is, without warranty. The MIT License limits liability to the extent permitted by applicable law.
