@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## fnota 0.1.4
 
 - Added Claude limits to the menu and menu bar when Claude Code is installed and signed in with a subscription. With Codex also running, the menu bar shows both numbers. A black dot (white on a dark menu bar) marks Codex and an orange dot marks Claude.
 - Fn key combinations such as Fn+Delete no longer start dictation. If another key follows within a second of pressing Fn, fnota discards the recording.
