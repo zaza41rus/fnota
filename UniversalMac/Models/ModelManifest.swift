@@ -23,7 +23,6 @@ struct SpeechModel: Codable, Sendable, Identifiable {
  let id: String; let title: String; let license: String; let source: String; let files: [ModelFile]
  enum DictationMode { case afterRecording, live }
  var dictationMode: DictationMode { id == Self.tOne.id || id == Self.gigaAMV4RNNT.id ? .live : .afterRecording }
- var dictationModeLabel: String { dictationMode == .live ? "Live dictation" : "Inserts after recording" }
  enum Architecture:Int32 { case ctc=0,whisper=1,parakeet=2,senseVoice=3,tinyASR=4 }
  var architecture:Architecture {
   if id.hasPrefix("tinyasr-") { return .tinyASR }

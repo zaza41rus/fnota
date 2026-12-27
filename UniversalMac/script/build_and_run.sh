@@ -8,7 +8,7 @@ APP_NAME="fnota.app"
 EXECUTABLE="FnotaCodexStats"
 CONFIGURATION="${FNOTA_CONFIGURATION:-Debug}"
 APP="$BUILD_DIR/$APP_NAME"
-xcodebuild -project "$ROOT_DIR/UniversalMac.xcodeproj" -scheme UniversalMac -configuration "$CONFIGURATION" 'OTHER_SWIFT_FLAGS=$(inherited) -D FNOTA_ISOLATED' -derivedDataPath "$DERIVED_DATA" build > "$ROOT_DIR/build.log" 2>&1 || { tail -70 "$ROOT_DIR/build.log"; exit 1; }
+xcodebuild -project "$ROOT_DIR/UniversalMac.xcodeproj" -scheme UniversalMac -configuration "$CONFIGURATION" 'OTHER_SWIFT_FLAGS=$(inherited) -D FNOTA_ISOLATED' -derivedDataPath "$DERIVED_DATA" build > "$ROOT_DIR/build.log" 2>&1 || { tail -20 "$ROOT_DIR/build.log"; grep -A4 "error:" "$ROOT_DIR/build.log" | head -60; exit 1; }
 mkdir -p "$(dirname "$APP")"
 rm -rf "$APP"
 ditto "$DERIVED_DATA/Build/Products/$CONFIGURATION/$APP_NAME" "$APP"
