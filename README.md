@@ -8,7 +8,7 @@ fnota is a free, open-source macOS menu bar app for **automatic keyboard layout 
 
 ## Menu bar
 
-The menu bar shows **fn** or the remaining Codex and Claude limits when available. Claude limits need [Claude Code](https://code.claude.com/docs/en/setup) installed and signed in with a subscription. fnota runs its `/usage` command every few minutes and never reads your Claude credentials. Blue means Keep awake is on. Quit earlier versions before opening fnota. If you use the optional closed-lid feature, re-enable it in Settings to update the helper.
+The menu bar shows **fn** or the remaining Codex and Claude limits when available: a black dot marks Codex and an orange dot marks Claude. Claude limits need [Claude Code](https://code.claude.com/docs/en/setup) installed and signed in with a subscription. fnota runs its `/usage` command every few minutes and never reads your Claude credentials. Blue means Keep awake is on. Quit earlier versions before opening fnota. If you use the optional closed-lid feature, re-enable it in Settings to update the helper.
 
 ## Automatic keyboard layout correction
 

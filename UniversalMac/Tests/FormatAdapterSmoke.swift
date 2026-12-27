@@ -8,7 +8,7 @@ import AVFoundation
    let output = AVAudioFormat(standardFormatWithSampleRate:target,channels:AVAudioChannelCount(outputs))!
    guard let adapter = FormatAdapter(from:input,to:output) else { fatalError("no converter \(input) → \(output)") }
    var frames = 0,peak:Float = 0,phase = 0.0
-   for _ in 0..<50 {
+   for _ in 0..<400 {
     let buffer = AVAudioPCMBuffer(pcmFormat:input,frameCapacity:2048)!
     buffer.frameLength = 2048
     for index in 0..<2048 {
@@ -20,9 +20,9 @@ import AVFoundation
     frames += Int(converted.frameLength)
     for index in 0..<Int(converted.frameLength) { peak = max(peak,abs(converted.floatChannelData![outputs-1][index])) }
    }
-   // Nothing is lost between buffers, apart from the resampler's own delay.
-   let expected = 50*2048*target/rate
-   precondition(abs(Double(frames)-expected) < 1024,"\(frames) of \(expected)")
+   // The resampler holds back a fixed tail. A loss per buffer would add up to far more here.
+   let expected = 400*2048*target/rate
+   precondition(abs(Double(frames)-expected) < 2100,"\(frames) of \(expected)")
    precondition(peak > 0.4 && peak < 0.6,"peak \(peak)")
   }
   print("PASS microphone format changes keep duration and level")

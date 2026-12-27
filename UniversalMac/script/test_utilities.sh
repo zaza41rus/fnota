@@ -17,6 +17,7 @@ function runcheck() {
 }
 runcheck Utilities Services/RuSwitcher/KeyMapping.swift Models/CodexUsageSnapshot.swift
 runcheck FormatAdapter Services/FormatAdapter.swift
+runcheck StatusLimitsImage Services/StatusLimitsImage.swift
 runcheck InferenceChunks Models/InferenceChunks.swift
 runcheck BrowserScript Services/{BrowserTranslation,Localization}.swift Models/ModelManifest.swift
 runcheck FnGesture Models/FnGesture.swift

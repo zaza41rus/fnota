@@ -21,7 +21,7 @@ import SwiftUI
  private let popover = NSPopover()
  private var menuAnchor: NSPanel?
  private var settingsWindow: NSWindow?
- private var previousStatus: (label:String?, awake:Bool)?
+ private var previousStatus: (items:[StatusLimitsImage.Item], awake:Bool)?
 
  func applicationDidFinishLaunching(_ notification: Notification) {
   NSApp.setActivationPolicy(.accessory)
@@ -187,19 +187,19 @@ import SwiftUI
  private func updateStatusButton() {
   // Same order as in the menu; the tooltip names each number.
   let limits = [
-   codexLimits.isRunning ? statusValue("Codex",codexLimits.snapshot,now:codexLimits.now) : nil,
-   statusValue("Claude",claudeLimits.snapshot,now:claudeLimits.now)
+   codexLimits.isRunning ? statusValue(.codex,"Codex",codexLimits.snapshot,now:codexLimits.now) : nil,
+   statusValue(.claude,"Claude",claudeLimits.snapshot,now:claudeLimits.now)
   ].compactMap { $0 }
   let awake = state.sleep.active
-  let label = limits.isEmpty ? nil : limits.map(\.label).joined(separator:" · ")
+  let items = limits.map(\.item)
   let appName = Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "fnota"
   let title = ([appName,awake ? L("Keep macOS awake") : nil]
    .compactMap { $0 } + limits.map(\.description)).joined(separator:" · ")
   _ = state.uiLanguage
   guard let button = statusItem.button else { return }
-  if previousStatus?.label != label || previousStatus?.awake != awake {
-   Self.styleStatusButton(button, label:label, awake:awake)
-   previousStatus = (label,awake)
+  if previousStatus?.items != items || previousStatus?.awake != awake {
+   Self.styleStatusButton(button, items:items, awake:awake)
+   previousStatus = (items,awake)
    if popover.isShown {
     positionMenu(at:button,awake:awake)
    }
@@ -208,7 +208,7 @@ import SwiftUI
   button.toolTip = limits.isEmpty ? nil : limits.map(\.description).joined(separator:"\n")
  }
 
- private func statusValue(_ service:String,_ snapshot:UsageSnapshot?,now:Date) -> (label:String, description:String)? {
+ private func statusValue(_ kind:StatusLimitsImage.Service,_ service:String,_ snapshot:UsageSnapshot?,now:Date) -> (item:StatusLimitsImage.Item, description:String)? {
   guard let window = snapshot?.statusItemWindow else { return nil }
   let title = L(window.windowDurationMins == 300 ? "5 hours" : "Week")
   if let reset = window.resetDate, reset <= now { return nil }
@@ -217,23 +217,24 @@ import SwiftUI
    let label = String(format:"%d:%02d",minutes / 60,minutes % 60)
    let duration = Duration.seconds(Double(minutes) * 60).formatted(
     .units(allowed:[.hours,.minutes],width:.wide).locale(Locale(identifier:state.uiLanguage)))
-   return (label,"\(service) · \(title) · \(String(format:L("resets in %@"),duration))")
+   return (.init(service:kind,label:label),"\(service) · \(title) · \(String(format:L("resets in %@"),duration))")
   }
-  return ("\(window.remainingPercent)","\(service) · \(title) · \(String(format:L("%lld%% left"),Int64(window.remainingPercent)))")
+  return (.init(service:kind,label:"\(window.remainingPercent)"),"\(service) · \(title) · \(String(format:L("%lld%% left"),Int64(window.remainingPercent)))")
  }
 
- private static func styleStatusButton(_ button:NSStatusBarButton, label:String?, awake:Bool) {
-  let renderer = ImageRenderer(content:
-   Text(verbatim:label ?? "fn")
-    .font(label == nil ? .system(size:14,weight:.medium,design:.rounded)
-                       : .system(size:12,weight:.medium).monospacedDigit())
-    .foregroundStyle(.white)
-    .fixedSize()
-  )
-  renderer.scale = button.window?.backingScaleFactor ?? 2
-  let image = renderer.nsImage
-  image?.isTemplate = !awake
-  button.image = image
+ private static func styleStatusButton(_ button:NSStatusBarButton, items:[StatusLimitsImage.Item], awake:Bool) {
+  if items.isEmpty {
+   let renderer = ImageRenderer(content:
+    Text(verbatim:"fn")
+     .font(.system(size:14,weight:.medium,design:.rounded))
+     .foregroundStyle(.white)
+     .fixedSize()
+   )
+   renderer.scale = button.window?.backingScaleFactor ?? 2
+   let image = renderer.nsImage
+   image?.isTemplate = !awake
+   button.image = image
+  } else { button.image = StatusLimitsImage.make(items,awake:awake) }
   // Tint the button's own backing layer, keeping AppKit's hit area and spacing.
   button.wantsLayer = true
   button.layer?.cornerRadius = awake ? button.bounds.height / 2 : 0
