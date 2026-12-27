@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## fnota 0.1.5
 
 - The Codex dot in the menu bar stays white when Keep awake is on.
 
