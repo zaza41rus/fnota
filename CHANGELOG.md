@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Added TinyASR as an experimental dictation model for Russian, English and Ukrainian. The download is about 40 MB. fnota picks the language of each recording, and considers Ukrainian only when it is among your macOS languages.
+- Added TinyASR as an experimental dictation model for Russian, English and Ukrainian. The download is about 40 MB. fnota picks the language of each recording, and considers Ukrainian only when it is among your macOS languages. Text can appear after recording, or live by sentence or by word.
+- Model downloads now show their progress, and the reason if they fail, next to the model. A dropped connection resumes automatically.
 
 ## fnota 0.1.5
 

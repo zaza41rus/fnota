@@ -11,7 +11,8 @@ struct SpeechSettingsView:View {
       Image(systemName:state.models.installed(model) ? "cpu" : "shippingbox").font(.title2).frame(width:24).padding(.top,3)
       VStack(alignment:.leading,spacing:4) {
        Text(model.title).font(.headline)
-       Label(L(model.dictationModeLabel), systemImage:model.dictationMode == .live ? "waveform" : "text.alignleft").font(.caption.weight(.medium))
+       let live=state.models.dictationMode(model) == .live
+       Label(L(live ? "Live dictation" : "Inserts after recording"), systemImage:live ? "waveform" : "text.alignleft").font(.caption.weight(.medium))
        Text(L(model.language)).font(.callout).foregroundStyle(.secondary)
        Text("\(model.size) · CPU · \(model.license)").font(.caption).foregroundStyle(.secondary)
        Text(L(model.purpose)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -21,12 +22,33 @@ struct SpeechSettingsView:View {
          Button("Delete…",role:.destructive) { state.models.remove(model) }.buttonStyle(.plain).foregroundStyle(.red).disabled(busy)
         }
        }.font(.callout)
+       if model.architecture == .tinyASR {
+        Picker("Insert text",selection:$state.models.tinyASRInsertion) {
+         ForEach(TinyASRInsertion.allCases) { Text(L($0.title)).tag($0) }
+        }.pickerStyle(.menu).fixedSize().disabled(busy)
+        Text(L(state.models.tinyASRInsertion.hint)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+       }
+       if state.models.activeID == model.id {
+        ProgressView(value:min(1,Double(state.models.received)/Double(max(1,model.bytes))))
+        HStack {
+         Text(L(state.models.phase))
+         if state.models.received > 0 {
+          Text(String(format:L("%@ of %@"),ByteCountFormatter.string(fromByteCount:state.models.received,countStyle:.file),model.size)).monospacedDigit()
+         }
+         Spacer()
+         Button("Cancel download") { state.models.task?.cancel() }.controlSize(.small)
+        }.font(.callout).foregroundStyle(.secondary)
+       } else if let failure=state.models.failures[model.id] {
+        Label { Text(L("Download failed")+": "+L(failure)).textSelection(.enabled) } icon: { Image(systemName:"exclamationmark.triangle.fill") }
+         .font(.callout).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true)
+       }
       }.frame(maxWidth:.infinity,alignment:.leading)
       Group {
        if state.models.installed(model) {
         if state.models.selectedID==model.id { Label("Active",systemImage:"record.circle.fill").foregroundStyle(Color.accentColor) }
         else { Button("Use model") { state.models.select(model) }.disabled(busy) }
-       } else { Button("Download and use") { state.models.install(model) }.disabled(busy) }
+       } else if state.models.activeID == model.id { ProgressView().controlSize(.small) }
+       else { Button(state.models.failures[model.id] == nil ? "Download and use" : "Try again") { state.models.install(model) }.disabled(busy) }
       }.controlSize(.small).fixedSize()
      }.padding(.vertical,6)
     }
@@ -34,12 +56,6 @@ struct SpeechSettingsView:View {
     VStack(alignment:.leading,spacing:4) {
      Text("Speech recognition").font(.headline)
      Text("Choose a model to enable dictation. Delete models you no longer need to free space.").font(.callout).foregroundStyle(.secondary)
-    }
-   }
-   if state.models.downloading {
-    Section {
-     ProgressView(value:state.models.progress)
-     Button("Cancel download") { state.models.task?.cancel() }
     }
    }
    if !state.models.status.isEmpty { Section { Text(L(state.models.status)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) } }

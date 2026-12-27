@@ -1,6 +1,13 @@
 import AppKit
 import AVFoundation
 
+private final class UpdateLog:@unchecked Sendable {
+ private let lock = NSLock()
+ private var list:[(Duration,Int)] = []
+ func add(_ words:[String],at time:Duration) { lock.withLock { list.append((time,words.count)) } }
+ var entries:[(Duration,Int)] { lock.withLock { list } }
+}
+
 /// Downloads the model as the app does, then recognizes macOS voices with the bundled helper.
 @main struct TinyASRSmoke {
  @MainActor static func main() async throws {
@@ -10,9 +17,22 @@ import AVFoundation
   let suite = "local.fnota.tinyasr-smoke"
   let store = ModelStore(root:root,preferences:UserDefaults(suiteName:suite)!)
   defer { UserDefaults.standard.removePersistentDomain(forName:suite) }
+  // A failed download must say why, next to the model.
+  let missing = SpeechModel(id:"missing",title:"Missing",license:"",source:"",files:[ModelFile(name:"a",remote:"https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/missing",sha256:"",bytes:1)])
+  store.install(missing);await store.task?.value
+  precondition(!store.downloading && store.activeID == nil && store.failures["missing"]?.contains("HTTP 404") == true,"\(store.failures)")
   store.install(.tinyASR)
-  while store.downloading { try await Task.sleep(for:.milliseconds(100)) }
-  precondition(store.installed(.tinyASR) && store.selectedID == SpeechModel.tinyASR.id,store.status)
+  var steps = Set<Int64>()
+  while store.downloading {
+   precondition(store.activeID == SpeechModel.tinyASR.id)
+   steps.insert(store.received)
+   try await Task.sleep(for:.milliseconds(20))
+  }
+  let fileEnds = Set(SpeechModel.tinyASR.files.reduce(into:[Int64(0)]) { $0.append($0.last!+$1.bytes) })
+  print("Download progress steps:",steps.count)
+  precondition(!steps.subtracting(fileEnds).isEmpty,"no progress inside a file: \(steps)")
+  precondition(store.installed(.tinyASR) && store.selectedID == SpeechModel.tinyASR.id,"\(store.failures) \(store.status)")
+  precondition(store.tinyASRInsertion == .sentences && store.dictationMode(.tinyASR) == .live && store.dictationMode(.gigaAM) == .afterRecording && store.dictationMode(.gigaAMV4RNNT) == .live)
   precondition(SpeechModel.tinyASR.dictationMode == .afterRecording)
   precondition(InferenceProcess.Kind.recognizing(store.folder(.tinyASR)) == .tinyASR && InferenceProcess.Kind.recognizing(store.folder(.gigaAM)) == .batch)
 
@@ -33,6 +53,7 @@ import AVFoundation
   }
   let english = try await recognize("The weather is nice today. We are going to the park after lunch.",voice:"Samantha",name:"english").lowercased()
   precondition(english.contains("weather") && english.contains("park"),english)
+  _ = try await recognize("Сегодня хорошая погода. После обеда мы пойдём гулять в парк. Вечером приедут друзья, и мы вместе приготовим ужин. А завтра надо рано встать и поехать на работу.",voice:"Milena",name:"live")
   let phrase = "Сегодня хорошая погода. После обеда мы пойдём гулять в парк."
   let russian = try await recognize(phrase,voice:"Milena",name:"russian").lowercased()
   precondition(russian.contains("погода") && russian.contains("парк"),russian)
@@ -40,6 +61,38 @@ import AVFoundation
   let long = try await recognize(Array(repeating:phrase+" Вечером приедут друзья, и мы вместе приготовим ужин.",count:12).joined(separator:" "),voice:"Milena",name:"long").lowercased()
   let count = long.components(separatedBy:"ужин").count-1
   precondition(count == 12,"\(count) of 12: \(long)")
+
+  // Live: the same recording at the speed of speech, as the microphone delivers it.
+  let spoken = try AVAudioFile(forReading:root.appendingPathComponent("live.aiff"))
+  let whole = AVAudioPCMBuffer(pcmFormat:spoken.processingFormat,frameCapacity:AVAudioFrameCount(spoken.length))!
+  try spoken.read(into:whole)
+  for insertion in [TinyASRInsertion.sentences,.words,.words] {
+   let began = ContinuousClock.now
+   let log = UpdateLog()
+   let live = LiveSpeechSession { words in log.add(words,at:began.duration(to:.now)) }
+   for try await _ in live.prepare(model:.tinyASR,folder:store.folder(.tinyASR),insertion:insertion) {}
+   let loaded = began.duration(to:.now)
+   let step = AVAudioFrameCount(whole.format.sampleRate/10)
+   var offset:AVAudioFrameCount = 0
+   let speaking = ContinuousClock.now
+   var index = 0
+   while offset < whole.frameLength {
+    let count = min(step,whole.frameLength-offset)
+    let part = AVAudioPCMBuffer(pcmFormat:whole.format,frameCapacity:count)!
+    part.frameLength = count
+    part.floatChannelData![0].update(from:whole.floatChannelData![0]+Int(offset),count:Int(count))
+    live.accept(part)
+    offset += count;index += 1
+    try await Task.sleep(until:speaking.advanced(by:.milliseconds(100*index)))
+   }
+   let released = ContinuousClock.now
+   let words = await live.finish()
+   let text = words.joined(separator:" ").lowercased()
+   print("live",insertion.rawValue,"loaded in",loaded,"finished in",released.duration(to:.now),"→",words.joined(separator:" "))
+   for (at,count) in log.entries { print("  \(at): \(count) words") }
+   precondition(!live.interrupted && text.contains("погода") && text.components(separatedBy:"ужин").count == 2 && text.contains("завтра"),text)
+   precondition(log.entries.count >= (insertion == .words ? 4 : 1),"not live: \(log.entries)")
+  }
 
   let silence = root.appendingPathComponent("silence.caf")
   let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:2)!
@@ -51,6 +104,6 @@ import AVFoundation
   precondition(empty.isEmpty,empty)
   do { _ = try worker.request(folder:root,input:silence.path);preconditionFailure("missing model accepted") } catch {}
   worker.stop()
-  print("PASS TinyASR download, English, Russian, long recording, silence and missing model")
+  print("PASS TinyASR download progress and errors, live sentences and words, English, Russian, long recording, silence and missing model")
  }
 }

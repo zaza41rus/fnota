@@ -1,5 +1,24 @@
 import Foundation
 struct ModelFile: Codable, Sendable { let name: String; let remote: String; let sha256: String; let bytes: Int64 }
+/// TinyASR can insert text three ways. Live words cannot be changed once they are inserted.
+enum TinyASRInsertion:String,CaseIterable,Identifiable,Sendable {
+ case afterRecording,sentences,words
+ var id:String { rawValue }
+ var title:String {
+  switch self {
+  case .afterRecording:"After recording"
+  case .sentences:"Live, by sentence"
+  case .words:"Live, by word"
+  }
+ }
+ var hint:String {
+  switch self {
+  case .afterRecording:"Most accurate. Text appears when you finish speaking."
+  case .sentences:"Each sentence appears after it is finished. Almost as accurate."
+  case .words:"Words appear about a second after you say them. More mistakes stay in the text."
+  }
+ }
+}
 struct SpeechModel: Codable, Sendable, Identifiable {
  let id: String; let title: String; let license: String; let source: String; let files: [ModelFile]
  enum DictationMode { case afterRecording, live }
@@ -55,14 +74,14 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   return SpeechModel(id:"gigaam-v4-rnnt-streaming-int8",title:"GigaAM-v4 RNNT",license:"MIT",source:"ai-babai/gigaam-v4-onnx · 0093611",files:artifacts.map { ModelFile(name:$0.0,remote:base+$0.0,sha256:$0.1,bytes:$0.2) })
  }()
  static let tinyASR:SpeechModel = {
-  let base="https://raw.githubusercontent.com/dkaraush/tinyasr/39021c5372df3d311c9968583c60331e03ab097b/models/"
+  let base="https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/"
   let artifacts:[(String,String,String,Int64)] = [
    ("model.tzf.gz","en-ru-uk.tzf.gz","5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",33400935),
    ("silero_vad.onnx.gz","silero_vad.onnx.gz","4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",1936861),
-   ("tinylid.bin.gz","tinylid.bin.gz","3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79",3878012),
-   ("tinypar.tpar.gz","tinypar.tpar.gz","e8b35212b43fd673de7fd86ced813fe44a2b126132a52b1c394d227e04917f4c",714848)
+   ("tinylid.bin.gz","tinylid.bin.gz","40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",3877996),
+   ("tinypar.tpar.gz","tinypar.tpar.gz","cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50",714826)
   ]
-  return SpeechModel(id:"tinyasr-en-ru-uk",title:"TinyASR · Telegram",license:"GPL-3.0",source:"TelegramMessenger/TinyASR · 39021c5",files:artifacts.map { ModelFile(name:$0.0,remote:base+$0.1,sha256:$0.2,bytes:$0.3) })
+  return SpeechModel(id:"tinyasr-en-ru-uk",title:"TinyASR · Telegram",license:"GPL-3.0",source:"TelegramMessenger/TinyASR · 7a22af6",files:artifacts.map { ModelFile(name:$0.0,remote:base+$0.1,sha256:$0.2,bytes:$0.3) })
  }()
  static let gigaAMV4CTC = SpeechModel(id:"gigaam-v4-ctc-int8",title:"GigaAM-v4 CTC",license:"MIT",source:"Altushkins/GigaAM-v4-onnx · 87a0325",files:[
  ModelFile(name:"model.onnx",remote:"https://huggingface.co/Altushkins/GigaAM-v4-onnx/resolve/87a0325922b703c1ab54bea525163f90880d3358/gigaam-v4-ru-en/model.int8.onnx",sha256:"17667dcd9f5244a6b58fed7c15882e287ae883b609a03b6b6c2485e7e45560ac",bytes:240292346),

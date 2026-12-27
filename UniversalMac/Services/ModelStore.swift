@@ -1,5 +1,14 @@
 import AppKit
 import CryptoKit
+
+/// Async downloads do not call back with progress, but their task counts the bytes.
+private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
+ private let lock=NSLock()
+ private var task:URLSessionTask?
+ var received:Int64 { lock.withLock { task?.countOfBytesReceived ?? 0 } }
+ func urlSession(_ session:URLSession,didCreateTask task:URLSessionTask) { lock.withLock { self.task=task } }
+}
+
 @MainActor @Observable final class ModelStore {
  let root:URL
  var selectedID:String { didSet { preferences.set(selectedID,forKey:"speechModelID") } }
@@ -7,11 +16,21 @@ import CryptoKit
  var revision=0
  var status=""
  var downloading=false
- var progress=0.0
+ /// The model being downloaded, its received bytes and current step.
+ private(set) var activeID:String?
+ private(set) var received:Int64=0
+ private(set) var phase=""
+ /// Why the last download of a model failed.
+ private(set) var failures:[String:String]=[:]
+ var tinyASRInsertion:TinyASRInsertion { didSet { preferences.set(tinyASRInsertion.rawValue,forKey:"tinyASRInsertion") } }
+ func dictationMode(_ model:SpeechModel)->SpeechModel.DictationMode {
+  model.architecture == .tinyASR ? (tinyASRInsertion == .afterRecording ? .afterRecording : .live) : model.dictationMode
+ }
  var task:Task<Void,Never>?
  init(root:URL? = nil,preferences:UserDefaults = .standard) {
   self.preferences=preferences
   self.root=root ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("UniversalMac/Models",isDirectory:true)
+  tinyASRInsertion=preferences.string(forKey:"tinyASRInsertion").flatMap(TinyASRInsertion.init) ?? .sentences
   selectedID=preferences.string(forKey:"speechModelID") ?? SpeechModel.gigaAM.id
  }
  var selected:SpeechModel { SpeechModel.catalog.first { $0.id==selectedID } ?? .gigaAM }
@@ -31,32 +50,71 @@ import CryptoKit
  func install(_ model:SpeechModel? = nil) {
   guard !downloading else { return };let model=model ?? selected
   guard !installed(model) else { select(model);return }
-  downloading=true;progress=0
+  downloading=true;activeID=model.id;received=0;failures[model.id]=nil;status="";phase="Connecting…"
   let destination=folder(model)
   task=Task {
    let stage=root.appendingPathComponent(".download-"+UUID().uuidString,isDirectory:true)
-   defer { try? FileManager.default.removeItem(at:stage);downloading=false;revision += 1 }
+   defer { try? FileManager.default.removeItem(at:stage);downloading=false;activeID=nil;revision += 1 }
    do {
     try FileManager.default.createDirectory(at:stage,withIntermediateDirectories:true)
-    for (index,file) in model.files.enumerated() {
-     try Task.checkCancellation();status="Downloading \(model.title): \(file.name)…"
-     let (tmp,response)=try await URLSession.shared.download(from:URL(string:file.remote)!)
+    var finished:Int64=0
+    for file in model.files {
+     try Task.checkCancellation()
+     let tmp=try await fetch(file,after:finished)
      defer { try? FileManager.default.removeItem(at:tmp) }
-     guard (response as? HTTPURLResponse)?.statusCode==200 else { throw AppFailure.message("Model download failed") }
-     status="Checking SHA-256…"
+     phase="Checking SHA-256…"
      let digest=try await Task.detached { try Self.hash(tmp) }.value
      guard digest==file.sha256 else { throw AppFailure.message("SHA-256 mismatch: \(file.name)") }
      try Task.checkCancellation()
      try FileManager.default.moveItem(at:tmp,to:stage.appendingPathComponent(file.name))
-     progress=Double(index+1)/Double(model.files.count)
+     finished += file.bytes;received=finished
     }
     if FileManager.default.fileExists(atPath:destination.path) { try FileManager.default.removeItem(at:destination) }
     try FileManager.default.moveItem(at:stage,to:destination)
     selectedID=model.id;status="Model installed, verified and selected"
-   } catch is CancellationError { status="Cancel" }
-   catch { status=error.localizedDescription }
+   } catch {
+    if error is CancellationError || (error as? URLError)?.code == .cancelled { status="Download cancelled" }
+    else { failures[model.id]=error.localizedDescription }
+   }
   }
  }
+ /// Reports bytes as they arrive, and resumes after a dropped or stalled connection.
+ private func fetch(_ file:ModelFile,after finished:Int64) async throws -> URL {
+  guard let url=URL(string:file.remote) else { throw AppFailure.message("Model download failed") }
+  var resume:Data?
+  for attempt in 1... {
+   let monitor=DownloadMonitor()
+   let ticker=Task {
+    while !Task.isCancelled {
+     let bytes=monitor.received
+     if bytes > 0 { received=finished+min(bytes,file.bytes);phase="Downloading…" }
+     try? await Task.sleep(for:.milliseconds(200))
+    }
+   }
+   defer { ticker.cancel() }
+   do {
+    let (tmp,response)=if let resume { try await Self.session.download(resumeFrom:resume,delegate:monitor) } else { try await Self.session.download(from:url,delegate:monitor) }
+    let code=(response as? HTTPURLResponse)?.statusCode ?? 0
+    guard code==200 || code==206 else {
+     try? FileManager.default.removeItem(at:tmp)
+     throw AppFailure.message(L("Model download failed")+" (HTTP \(code))")
+    }
+    return tmp
+   } catch let error as URLError where error.code != .cancelled && attempt < 4 {
+    resume=error.downloadTaskResumeData
+    phase="Connection lost. Trying again…"
+    try await Task.sleep(for:.seconds(attempt*2))
+   }
+  }
+  throw AppFailure.message("Model download failed")
+ }
+ private nonisolated static let session:URLSession={
+  let configuration=URLSessionConfiguration.default
+  // Without data for this long, report a problem instead of waiting silently.
+  configuration.timeoutIntervalForRequest=30
+  configuration.urlCache=nil
+  return URLSession(configuration:configuration)
+ }()
  func verify() {
   guard !downloading else { return };let model=selected;let url=folder(model);downloading=true;status="Checking SHA-256…"
   task=Task {

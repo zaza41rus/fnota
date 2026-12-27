@@ -66,11 +66,11 @@ private final class SpeechWorker: @unchecked Sendable {
  private let process = Process()
  private let input = Pipe()
  private let output = Pipe()
- private let paths:[String]
+ private let arguments:[String]
  private let signature:[Date?]
  private let timeout:TimeInterval = 15
- private init(paths:[String],signature:[Date?]) {
-  self.paths = paths
+ private init(arguments:[String],signature:[Date?]) {
+  self.arguments = arguments
   self.signature = signature
  }
  private func close() {
@@ -80,19 +80,20 @@ private final class SpeechWorker: @unchecked Sendable {
  }
  deinit { close() }
 
- static func acquire(paths:[String])->SpeechWorker? {
-  guard let executable = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("fnota-speech-worker"),
+ static func acquire(_ name:String = "fnota-speech-worker",options:[String] = [],paths:[String])->SpeechWorker? {
+  let arguments = options+paths
+  guard let executable = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(name),
         FileManager.default.isExecutableFile(atPath:executable.path) else { return nil }
   let signature = paths.map { try? URL(fileURLWithPath:$0).resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate }
   if let worker = idle {
    idle = nil
-   if worker.paths == paths,worker.signature == signature,worker.process.isRunning,
+   if worker.arguments == arguments,worker.signature == signature,worker.process.isRunning,
       worker.request([],rate:0,finished:false,restart:true) != nil { return worker }
    worker.close()
   }
-  let worker = SpeechWorker(paths:paths,signature:signature)
+  let worker = SpeechWorker(arguments:arguments,signature:signature)
   worker.process.executableURL = executable
-  worker.process.arguments = paths
+  worker.process.arguments = arguments
   worker.process.standardInput = worker.input
   worker.process.standardOutput = worker.output
   worker.process.standardError = FileHandle.nullDevice
@@ -166,12 +167,18 @@ final class LiveSpeechSession: @unchecked Sendable {
  init(onUpdate:@escaping @Sendable ([String]) -> Void) { self.onUpdate = onUpdate }
  deinit { if let stream { UMDestroyLiveSpeech(stream) } }
 
- func prepare(model:SpeechModel,folder:URL) -> AsyncThrowingStream<Void,Error> {
+ func prepare(model:SpeechModel,folder:URL,insertion:TinyASRInsertion = .sentences) -> AsyncThrowingStream<Void,Error> {
   let (ready,continuation) = AsyncThrowingStream<Void,Error>.makeStream()
   queue.async {
-   guard model.dictationMode == .live,
+   guard model.dictationMode == .live || (model.architecture == .tinyASR && insertion != .afterRecording),
          model.files.allSatisfy({ FileManager.default.isReadableFile(atPath:folder.appendingPathComponent($0.name).path) }) else {
     continuation.finish(throwing:AppFailure.message("Could not load the live dictation model"))
+    return
+   }
+   if model.architecture == .tinyASR {
+    self.worker = SpeechWorker.acquire("fnota-tinyasr",options:["live",insertion.rawValue],paths:[folder.path])
+    if self.worker != nil { continuation.yield(()); continuation.finish() }
+    else { continuation.finish(throwing:AppFailure.message("Could not load the live dictation model")) }
     return
    }
    self.padsOnFinish = model.id == SpeechModel.tOne.id
