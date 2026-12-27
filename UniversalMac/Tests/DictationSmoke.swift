@@ -32,6 +32,13 @@ import AppKit
   wave.finishRecording()
   try? await Task.sleep(for:.seconds(1))
   precondition(!panel.isVisible)
+  wave.notify("Dictation copied")
+  guard let notice = app.windows.compactMap({$0 as? NSPanel}).first(where:{$0.isVisible}) else { fatalError("missing message") }
+  precondition(!notice.isKeyWindow && display.frame.contains(notice.frame) && notice.frame.width > 100)
+  precondition(original == NSWorkspace.shared.frontmostApplication?.processIdentifier)
+  wave.notify(String(repeating:"Long translated text. ",count:200),detail:true)
+  precondition(!notice.isVisible && app.windows.filter { $0.isVisible && $0 is NSPanel }.count == 1)
+  precondition(wave.hide() && !wave.hide())
   print("PASS insertion checks, screens, fullscreen panel, focus, timer and dismissal")
  }
 }

@@ -9,7 +9,7 @@ import WebKit
  func require(_ condition:Bool,_ message:String) throws { if !condition { throw NSError(domain:message,code:1) } }
  func run(_ source:String) async throws {
   try await loaded(); _ = try await js(source)
-  let api = "window.__universalMacTranslationV2"
+  let api = "window.__universalMacTranslationV3"
   _ = try await js("(()=>{const n=document.querySelector('#a').firstChild;const r=document.createRange();r.setStart(n,6);r.setEnd(n,11);getSelection().removeAllRanges();getSelection().addRange(r);return 'ok'})()")
   let begin = try await js("\(api).begin('one')")
   try require(begin.contains("world") && !begin.contains("Another"),"selection scope")
@@ -36,8 +36,10 @@ import WebKit
   let rolledBack = try await js("document.querySelector('#a').textContent")
   try require(rolledBack == "Hello world today.","rollback")
   _ = try await js("\(api).begin('old');\(api).begin('new')")
-  do { _ = try await js("\(api).apply('old',0,'stale')");throw NSError(domain:"stale session accepted",code:2) }
-  catch let e as NSError where e.domain == WKError.errorDomain { }
+  let stale = try await js("\(api).apply('old',0,'stale')")
+  try require(stale == "cancelled","stale session rejected")
+  let owner = try await js("\(api).owns('old')+\(api).owns('new')")
+  try require(owner == "noyes","tab ownership")
   print("PASS: selection, repeat restore, full page, mixed restore, excluded nodes, rollback, stale session")
  }
 }

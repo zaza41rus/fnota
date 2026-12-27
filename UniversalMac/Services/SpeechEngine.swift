@@ -29,6 +29,7 @@ actor GigaAMEngine: SpeechEngine {
   var output:[String] = []
   while input.framePosition < input.length {
    try Task.checkCancellation()
+   let start = input.framePosition
    guard let buffer = AVAudioPCMBuffer(pcmFormat:input.processingFormat,frameCapacity:capacity) else { throw AppFailure.message("Not enough memory for audio") }
    try input.read(into:buffer,frameCount:capacity)
    guard buffer.frameLength > 0 else { break }
@@ -37,6 +38,11 @@ actor GigaAMEngine: SpeechEngine {
    if count < Int(buffer.format.sampleRate * 0.1) { break }
    var mono = [Float](repeating:0,count:count)
    for i in 0..<count { for c in 0..<channelCount { mono[i] += channels[c][i] / Float(channelCount) } }
+   if input.framePosition < input.length {
+    let split = InferenceChunks.quietSplit(mono,rate:buffer.format.sampleRate)
+    mono.removeSubrange(split...)
+    input.framePosition = start+AVAudioFramePosition(split)
+   }
    let result=mono.withUnsafeBufferPointer { samples in
     UMTranscribeSpeech(recognizer,samples.baseAddress,Int32(samples.count),Int32(buffer.format.sampleRate))
    }

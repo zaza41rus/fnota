@@ -145,6 +145,7 @@ import OSLog
     }
    }
   }
+  audio.onInterrupted = { [weak self] in self?.microphoneLost() }
   shortcuts.onVoiceCancel = { [weak self] in self?.cancelDictation() }
   standardFnotaRunning = !NSRunningApplication.runningApplications(withBundleIdentifier:Self.standardFnotaID).isEmpty
   reconnectShortcuts()
@@ -207,7 +208,7 @@ import OSLog
  func beginRecording() async {
   if heldSession && !voiceHeld { return }
   guard !recording,!startingRecording,!processing else { return }
-  guard models.installed else { message = "Install a dictation model in Settings → Models"; overlay.show(message); return }
+  guard models.installed else { overlay.notify("Install a dictation model in Settings → Models"); return }
   startingRecording = true
   dictationReleasedAt = nil
   dictationCancelled = false
@@ -263,8 +264,7 @@ import OSLog
    liveID = nil
    captureStartedAt = nil
    overlay.hideRecording()
-   message = error.localizedDescription
-   overlay.show(message)
+   overlay.notify(error.localizedDescription)
   }
  }
  func toggleRecording() async {
@@ -283,18 +283,17 @@ import OSLog
     let file = try audio.stop(); defer { try? FileManager.default.removeItem(at:file) }
     guard let folder = batchModelFolder else { throw AppFailure.message("Recording has not started") }
     let text = try await speech.transcribe(file:file,modelFolder:folder)
-    if text.isEmpty { message = "No speech detected" }
+    if text.isEmpty { overlay.notify("No speech detected") }
     else {
      let insertion = bridge.dictationText(text)
      NSPasteboard.general.clearContents();NSPasteboard.general.setString(insertion,forType:.string)
      switch await bridge.pasteFinal(insertion) {
      case .inserted: message = "Text inserted and copied"
-     case .deferred: message = "Text copied: \(bridge.failureReason). Paste with ⌘V"
-     case .unconfirmed: message = "Check insertion before pasting. Text copied."
+     case .deferred: overlay.notify("Dictation copied · Paste with ⌘V")
+     case .unconfirmed: overlay.notify("Check insertion · Dictation copied")
      }
     }
-    overlay.show(message)
-   } catch { message = error.localizedDescription; overlay.show(message) }
+   } catch { overlay.notify(error.localizedDescription) }
    batchModelFolder = nil
    processing = false
   } else { heldSession = false; await beginRecording() }
@@ -336,6 +335,16 @@ import OSLog
   dictationLog.info("Request to capture start (live: \(live, privacy: .public)): \(Int((now - requestedAt) * 1000), privacy: .public) ms")
   guard dictationReleasedAt == nil, !heldSession || voiceHeld else { return }
   overlay.showRecording { [weak bridge] in bridge?.dictationWindowFrame() }
+ }
+
+ /// No microphone is left. Keep what was already said.
+ private func microphoneLost() {
+  guard startingRecording || recording else { return }
+  if dictationReleasedAt == nil { dictationReleasedAt = ProcessInfo.processInfo.systemUptime }
+  overlay.finishRecording()
+  overlay.notify("Microphone disconnected. Recognizing what was recorded.")
+  if startingRecording { stopLiveCapture() }
+  if recording { Task { await toggleRecording() } }
  }
 
  private func stopLiveCapture() {
@@ -413,7 +422,7 @@ import OSLog
   if live.interrupted { message = "Recognition stopped. Only words recognized before the interruption were recovered." }
   liveSpeech = nil
   processing = false
-  overlay.show(message)
+  if message != "Text inserted and copied" { overlay.notify(message) }
  }
 
  func login(_ enabled:Bool) {
@@ -457,57 +466,62 @@ import OSLog
  }
  func translateContext() {
   guard translationEnabled else { return }
-  guard !recording,!startingRecording,!processing else { message = "Wait for dictation to finish"; return }
+  guard !recording,!startingRecording,!processing else { overlay.notify("Wait for dictation to finish"); return }
   if translating { translationTask?.cancel(); overlay.show("Stopping translation and restoring original…"); return }
   bridge.captureTarget()
   let text = bridge.selectedText() ?? ""
   // Browser DOM handles selection boundaries, inline formatting, and original restoration.
   if browserTranslation.isBrowser && (!bridge.canInsert || text.isEmpty) { translatePage(); return }
-  guard !text.isEmpty else { overlay.show("Select text in this application. Full-page translation is available in Safari and Chrome."); return }
+  guard !text.isEmpty else { overlay.notify("Select text in this application. Full-page translation is available in Safari and Chrome."); return }
   if let lastSelection,text == lastSelection.translated {
    if bridge.insert(lastSelection.original,selectInserted:true) { self.lastSelection = nil; overlay.show("Original selection restored"); return }
   }
-  if let lastSelection,text == lastSelection.original,!bridge.canInsert { overlay.hide(); self.lastSelection = nil; return }
+  if let lastSelection,text == lastSelection.original,!bridge.canInsert,overlay.hide() { self.lastSelection = nil; return }
   let folders=translationFolders
-  guard !folders.isEmpty else { overlay.show("Install a translation model in Settings → Models"); return }
+  guard !folders.isEmpty else { overlay.notify("Install a translation model in Settings → Models"); return }
   translating = true
   translationTask = Task {
    defer { translating = false }
    do {
     let translated = try await translate(text,folders:folders); try Task.checkCancellation()
-    if bridge.selectedText() == text { _ = bridge.insert(translated,selectInserted:true) }
-    lastSelection = (text,translated); overlay.show(translated)
-   } catch is CancellationError { overlay.show("Translation cancelled") }
-   catch { overlay.show(error.localizedDescription) }
+    let replaced = bridge.selectedText() == text && bridge.insert(translated,selectInserted:true)
+    lastSelection = (text,translated)
+    if replaced { message = "Selection translated" }
+    else { overlay.notify(translated,detail:true) }
+   } catch is CancellationError { overlay.notify("Translation cancelled") }
+   catch { overlay.notify(error.localizedDescription) }
   }
  }
  func translatePage(browserName:String? = nil) {
   guard translationEnabled else { return }
-  guard !recording,!startingRecording,!processing else { message = "Wait for dictation to finish"; return }
+  guard !recording,!startingRecording,!processing else { overlay.notify("Wait for dictation to finish"); return }
   if translating { translationTask?.cancel(); return }
-  do {
-   let request = try browserTranslation.begin(browserName:browserName)
-   if request.restored { overlay.show(request.selection ? "Original selection restored" : "Original page restored"); return }
-   guard !request.items.isEmpty else { overlay.show("No text available for translation"); return }
-   let folders=translationFolders
-  guard !folders.isEmpty else { overlay.show("Install a translation model in Settings → Models"); return }
-   translating = true
-   translationTask = Task {
-    defer { translating = false }
-    do {
-     for (i,item) in request.items.enumerated() {
-      try Task.checkCancellation()
-      let text = try await translate(item.text,folders:folders)
-      try Task.checkCancellation(); try browserTranslation.apply(id:item.id,text:text)
-      message = "Translating: \(i+1) / \(request.items.count)"
-     }
-     browserTranslation.finish(); overlay.show(request.selection ? "Selection translated" : "Page translated")
-    } catch {
-     browserTranslation.rollback()
-     message = error is CancellationError ? "Translation cancelled, original restored" : error.localizedDescription
-     overlay.show(message)
+  let folders=translationFolders
+  guard !folders.isEmpty else { overlay.notify("Install a translation model in Settings → Models"); return }
+  let browser = browserName ?? NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
+  translating = true
+  translationTask = Task {
+   defer { translating = false }
+   var started = false
+   do {
+    let request = try await browserTranslation.begin(browserName:browser)
+    if request.restored { message = request.selection ? "Original selection restored" : "Original page restored"; return }
+    guard !request.items.isEmpty else { overlay.notify("No text available for translation"); return }
+    started = true
+    for (i,item) in request.items.enumerated() {
+     try Task.checkCancellation()
+     // Line breaks in HTML source are only spaces.
+     let source = item.text.split(whereSeparator:\.isWhitespace).joined(separator:" ")
+     let text = try await translate(source,folders:folders)
+     try Task.checkCancellation(); try await browserTranslation.apply(id:item.id,text:text)
+     message = "Translating: \(i+1) / \(request.items.count)"
     }
+    await browserTranslation.finish(); message = request.selection ? "Selection translated" : "Page translated"
+   } catch {
+    let restored = started ? await browserTranslation.rollback() : true
+    if error is CancellationError { overlay.notify(restored ? "Translation cancelled, original restored" : "Translation cancelled") }
+    else { overlay.notify(error.localizedDescription) }
    }
-  } catch { message = error.localizedDescription; overlay.show(message) }
+  }
  }
 }

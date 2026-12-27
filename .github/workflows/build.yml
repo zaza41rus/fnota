@@ -35,6 +35,16 @@ jobs:
           "$RUNNER_TEMP/fn"
           swiftc -swift-version 6 -parse-as-library Models/{CodexUsageSnapshot,ClaudeUsageReport}.swift Tests/ClaudeUsageSmoke.swift -o "$RUNNER_TEMP/claude"
           "$RUNNER_TEMP/claude"
+          swiftc -swift-version 6 -parse-as-library Models/InferenceChunks.swift Tests/InferenceChunksSmoke.swift -o "$RUNNER_TEMP/chunks"
+          "$RUNNER_TEMP/chunks"
+          swiftc -swift-version 6 -parse-as-library Services/{BrowserTranslation,Localization}.swift Models/ModelManifest.swift Tests/BrowserScriptSmoke.swift -o "$RUNNER_TEMP/scripts"
+          "$RUNNER_TEMP/scripts"
+          swiftc -parse-as-library Tests/BrowserToggleSmoke.swift -o "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser" Resources/browserTranslation.js
+          swiftc Services/{SelectionBridge,Overlay,Localization}.swift Tests/DictationSmoke.swift -o "$RUNNER_TEMP/dictation"
+          "$RUNNER_TEMP/dictation"
+          swiftc -swift-version 6 -parse-as-library Services/FormatAdapter.swift Tests/FormatAdapterSmoke.swift -o "$RUNNER_TEMP/format"
+          "$RUNNER_TEMP/format"
           plutil -lint Resources/*.lproj/Localizable.strings
 
       # The dynamic libraries come from the published 0.1.3 app, so the build

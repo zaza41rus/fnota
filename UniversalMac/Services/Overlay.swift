@@ -11,9 +11,41 @@ private final class WavePanel:NSPanel {
  private var panel:NSPanel?
  private var positionTimer:Timer?
  private var hideTask:Task<Void,Never>?
+ private var notice:NSPanel?
+ private var noticeTask:Task<Void,Never>?
 
  func show(_ text:String,persistent:Bool = false) { onStatus?(text) }
- func hide() {}
+ /// Shows a short message above other windows without taking focus. Click it to dismiss.
+ func notify(_ text:String,detail:Bool = false) {
+  onStatus?(text)
+  hide()
+  let text = L(text)
+  guard !text.isEmpty,let screen = NSScreen.screens.first(where:{ $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+  let view = NoticeView(text:text,maxWidth:min(520,screen.visibleFrame.width-40)) { [weak self] in self?.hide() }
+  let size = view.frame.size
+  let frame = NSRect(x:screen.visibleFrame.midX-size.width/2,y:screen.visibleFrame.minY+28,width:size.width,height:size.height)
+  let panel = makePanel(frame:frame,view:view)
+  panel.ignoresMouseEvents = false
+  panel.hasShadow = true
+  notice = panel
+  NSAccessibility.post(element:NSApp as Any,notification:.announcementRequested,
+                       userInfo:[.announcement:text,.priority:NSAccessibilityPriorityLevel.high.rawValue])
+  let seconds = detail ? min(30,max(10,Double(text.count)/12)) : min(9,4+Double(text.count)/40)
+  noticeTask = Task { [weak self] in
+   do { try await Task.sleep(for:.seconds(seconds)) } catch { return }
+   self?.hide()
+  }
+ }
+ /// Returns whether a message was visible.
+ @discardableResult func hide()->Bool {
+  noticeTask?.cancel()
+  noticeTask = nil
+  guard let notice else { return false }
+  notice.orderOut(nil)
+  notice.close()
+  self.notice = nil
+  return true
+ }
  func showPreparingRecording(frame: @escaping @MainActor () -> NSRect?) {
   showWave(frame:frame)
  }
@@ -98,6 +130,33 @@ private final class WavePanel:NSPanel {
   panel?.close()
   panel = nil
  }
+}
+
+@MainActor private final class NoticeView:NSVisualEffectView {
+ private let onClick:()->Void
+ init(text:String,maxWidth:CGFloat,onClick:@escaping ()->Void) {
+  self.onClick = onClick
+  let label = NSTextField(wrappingLabelWithString:text)
+  label.font = .systemFont(ofSize:NSFont.systemFontSize)
+  label.isSelectable = false
+  label.maximumNumberOfLines = 16
+  label.cell?.truncatesLastVisibleLine = true
+  let insets = NSSize(width:18,height:12)
+  label.preferredMaxLayoutWidth = maxWidth-insets.width*2
+  let content = label.intrinsicContentSize
+  super.init(frame:NSRect(x:0,y:0,width:ceil(content.width)+insets.width*2,height:ceil(content.height)+insets.height*2))
+  material = .hudWindow
+  state = .active
+  wantsLayer = true
+  layer?.cornerRadius = 14
+  layer?.masksToBounds = true
+  label.frame = bounds.insetBy(dx:insets.width,dy:insets.height)
+  addSubview(label)
+ }
+ required init?(coder:NSCoder) { nil }
+ override func acceptsFirstMouse(for event:NSEvent?)->Bool { true }
+ override func hitTest(_ point:NSPoint)->NSView? { super.hitTest(point) == nil ? nil : self }
+ override func mouseDown(with event:NSEvent) { onClick() }
 }
 
 private enum RecordingColors {
