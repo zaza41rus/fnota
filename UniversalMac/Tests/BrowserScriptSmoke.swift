@@ -2,13 +2,14 @@ import AppKit
 @main struct BrowserScriptSmoke {
  @MainActor static func main() async throws {
   _ = NSApplication.shared
-  // The main thread keeps running while a script is busy.
+  // The main thread keeps running while a script is busy. A blocked one would tick once at most;
+  // a loaded machine ticks far less often than every 20 ms.
   var ticks = 0
   let ticker = Task { while !Task.isCancelled { ticks += 1;try? await Task.sleep(for:.milliseconds(20)) } }
   let started = ContinuousClock.now
-  let delayed = try await BrowserScript.run("delay 0.6\nreturn {12, \"a\\\"b\"}")
+  let delayed = try await BrowserScript.run("delay 1\nreturn {12, \"a\\\"b\"}")
   ticker.cancel()
-  precondition(started.duration(to:.now) > .milliseconds(500) && ticks > 10,"main thread blocked: \(ticks)")
+  precondition(started.duration(to:.now) > .milliseconds(500) && ticks > 4,"main thread blocked: \(ticks)")
   precondition(delayed.map(\.literal) == ["12","\"a\\\"b\""],"\(delayed)")
   do { _ = try await BrowserScript.run("error \"broken\" number 42");preconditionFailure("missing error") }
   catch let failure as BrowserScript.Failure { precondition(failure.number == 42 && failure.message.contains("broken")) }
