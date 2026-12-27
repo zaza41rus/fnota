@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Codex dot in the menu bar stays white when Keep awake is on.
+
 ## fnota 0.1.4
 
 - Added Claude limits to the menu and menu bar when Claude Code is installed and signed in with a subscription. With Codex also running, the menu bar shows both numbers. A black dot (white on a dark menu bar) marks Codex and an orange dot marks Claude.

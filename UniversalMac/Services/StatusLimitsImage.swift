@@ -22,9 +22,8 @@ enum StatusLimitsImage {
      x += spacing*2+1
     }
     let circle = NSRect(x:x,y:(height-dot)/2,width:dot,height:dot)
-    // Black would vanish on a dark menu bar, so Codex turns white there.
-    let codex:NSColor = dark && !awake ? .white : .black
-    (item.service == .codex ? codex : .systemOrange).setFill()
+    // Codex matches the digits, so its dot stays white when Keep awake turns the background blue.
+    (item.service == .codex ? text : .systemOrange).setFill()
     NSBezierPath(ovalIn:circle).fill()
     x += dot+gap
     // Center the digits rather than the line box.
