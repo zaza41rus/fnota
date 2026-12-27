@@ -245,7 +245,7 @@
 "Local inference helper stopped unexpectedly" = "Local inference helper stopped unexpectedly";
 "Check insertion · Dictation copied" = "Check insertion · Dictation copied";
 "Dictation copied · Paste with ⌘V" = "Dictation copied · Paste with ⌘V";
-"Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language." = "Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language.";
+"Very small and fast dictation with punctuation. Each recording is recognized in one language." = "Very small and fast dictation with punctuation. Each recording is recognized in one language.";
 "Russian, English and Ukrainian" = "Russian, English and Ukrainian";
 "Insert text" = "Insert text";
 "After recording" = "After recording";
@@ -253,7 +253,7 @@
 "Live, by word" = "Live, by word";
 "Most accurate. Text appears when you finish speaking." = "Most accurate. Text appears when you finish speaking.";
 "Each sentence appears after it is finished. Almost as accurate." = "Each sentence appears after it is finished. Almost as accurate.";
-"Words appear about a second after you say them. More mistakes stay in the text." = "Words appear about a second after you say them. More mistakes stay in the text.";
+"Words appear a second or two after you say them. Slightly less accurate." = "Words appear a second or two after you say them. Slightly less accurate.";
 "%@ of %@" = "%@ of %@";
 "Connecting…" = "Connecting…";
 "Downloading…" = "Downloading…";

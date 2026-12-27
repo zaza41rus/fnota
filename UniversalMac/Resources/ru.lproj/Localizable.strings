@@ -378,7 +378,7 @@
 "Selection too long; select a smaller part" = "Слишком длинный фрагмент. Выделите часть поменьше.";
 "Local inference timed out" = "Локальная модель не ответила вовремя";
 "Local inference helper stopped unexpectedly" = "Локальная модель неожиданно остановилась";
-"Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language." = "Экспериментальная. Очень маленькая и быстрая модель, расставляет знаки препинания и абзацы. Каждая запись распознаётся на одном языке.";
+"Very small and fast dictation with punctuation. Each recording is recognized in one language." = "Очень маленькая и быстрая модель, расставляет знаки препинания. Каждая запись распознаётся на одном языке.";
 "Russian, English and Ukrainian" = "Русский, английский и украинский";
 "Insert text" = "Вставлять текст";
 "After recording" = "После записи";
@@ -386,7 +386,7 @@
 "Live, by word" = "По ходу речи, по словам";
 "Most accurate. Text appears when you finish speaking." = "Самый точный вариант. Текст появится, когда вы закончите говорить.";
 "Each sentence appears after it is finished. Almost as accurate." = "Каждое предложение появляется, когда оно закончено. Точность почти та же.";
-"Words appear about a second after you say them. More mistakes stay in the text." = "Слова появляются примерно через секунду. В тексте остаётся больше ошибок.";
+"Words appear a second or two after you say them. Slightly less accurate." = "Слова появляются через секунду-две. Точность чуть ниже.";
 "%@ of %@" = "%@ из %@";
 "Connecting…" = "Подключение…";
 "Downloading…" = "Загрузка…";

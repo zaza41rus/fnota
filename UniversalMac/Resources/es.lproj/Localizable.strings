@@ -377,7 +377,7 @@
 "Local inference helper stopped unexpectedly" = "El modelo local se detuvo inesperadamente";
 "Check insertion · Dictation copied" = "Comprueba la inserción · Dictado copiado";
 "Dictation copied · Paste with ⌘V" = "Dictado copiado · Pega con ⌘V";
-"Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language." = "Experimental. Modelo muy pequeño y rápido, con puntuación y párrafos. Cada grabación se reconoce en un solo idioma.";
+"Very small and fast dictation with punctuation. Each recording is recognized in one language." = "Modelo muy pequeño y rápido, con puntuación. Cada grabación se reconoce en un solo idioma.";
 "Russian, English and Ukrainian" = "Ruso, inglés y ucraniano";
 "Insert text" = "Insertar texto";
 "After recording" = "Después de grabar";
@@ -385,7 +385,7 @@
 "Live, by word" = "En directo, por palabras";
 "Most accurate. Text appears when you finish speaking." = "La opción más precisa. El texto aparece cuando terminas de hablar.";
 "Each sentence appears after it is finished. Almost as accurate." = "Cada frase aparece cuando termina. Casi igual de precisa.";
-"Words appear about a second after you say them. More mistakes stay in the text." = "Las palabras aparecen al cabo de un segundo aproximadamente. Quedan más errores en el texto.";
+"Words appear a second or two after you say them. Slightly less accurate." = "Las palabras aparecen al cabo de uno o dos segundos. Algo menos precisa.";
 "%@ of %@" = "%@ de %@";
 "Connecting…" = "Conectando…";
 "Downloading…" = "Descargando…";

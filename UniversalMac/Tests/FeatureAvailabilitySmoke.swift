@@ -13,6 +13,7 @@ import Foundation
   ShortcutBinding(keyCode:40,modifiers:1,label:"old custom shortcut").save("voiceShortcut")
   ShortcutBinding(keyCode:41,modifiers:2,label:"old custom shortcut").save("translationShortcut")
   let models=ModelStore(root:root,preferences:preferences)
+  models.selectedID=SpeechModel.gigaAM.id
   let state=AppState(models:models)
   precondition(state.voiceBinding == .voice && state.translationBinding == .translate && state.holdToTalk)
   precondition(!state.voiceEnabled)

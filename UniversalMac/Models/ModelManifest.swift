@@ -15,7 +15,7 @@ enum TinyASRInsertion:String,CaseIterable,Identifiable,Sendable {
   switch self {
   case .afterRecording:"Most accurate. Text appears when you finish speaking."
   case .sentences:"Each sentence appears after it is finished. Almost as accurate."
-  case .words:"Words appear about a second after you say them. More mistakes stay in the text."
+  case .words:"Words appear a second or two after you say them. Slightly less accurate."
   }
  }
 }
@@ -35,7 +35,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   if id == Self.gigaAMV4CTC.id || id == Self.gigaAMV4RNNT.id { return "Russian and English dictation with punctuation and number formatting." }
   if dictationMode == .live { return "Streams Russian dictation locally and inserts words as you speak." }
   switch architecture {
-  case .tinyASR:return "Experimental. Very small and fast dictation with punctuation and paragraphs. Each recording is recognized in one language."
+  case .tinyASR:return "Very small and fast dictation with punctuation. Each recording is recognized in one language."
   case .parakeet:return "Fast multilingual dictation with punctuation. Supports 25 European languages; not intended for Chinese, Japanese or Korean."
   case .senseVoice:return "Fast dictation for Chinese, English, Japanese, Korean and Cantonese. Does not support Russian; subject to the FunASR model license."
   case .whisper:
@@ -60,7 +60,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   }
  }
  var size:String { ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file) }
- static var catalog:[SpeechModel] { [.gigaAMV4RNNT,.gigaAMV4CTC,.gigaAM,.tinyASR,.tOne,.ctc,.whisperTiny]+expanded }
+ static var catalog:[SpeechModel] { [.tinyASR,.gigaAMV4RNNT,.gigaAMV4CTC,.gigaAM,.tOne,.ctc,.whisperTiny]+expanded }
  static let gigaAMV4RNNT:SpeechModel = {
   let base="https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/00936113c4ccdb679da0212ebdef8e52b73aac48/rnnt-streaming-640ms/"
   let artifacts:[(String,String,Int64)] = [

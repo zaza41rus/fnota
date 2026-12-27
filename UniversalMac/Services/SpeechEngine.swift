@@ -167,7 +167,7 @@ final class LiveSpeechSession: @unchecked Sendable {
  init(onUpdate:@escaping @Sendable ([String]) -> Void) { self.onUpdate = onUpdate }
  deinit { if let stream { UMDestroyLiveSpeech(stream) } }
 
- func prepare(model:SpeechModel,folder:URL,insertion:TinyASRInsertion = .sentences) -> AsyncThrowingStream<Void,Error> {
+ func prepare(model:SpeechModel,folder:URL,insertion:TinyASRInsertion = .words) -> AsyncThrowingStream<Void,Error> {
   let (ready,continuation) = AsyncThrowingStream<Void,Error>.makeStream()
   queue.async {
    guard model.dictationMode == .live || (model.architecture == .tinyASR && insertion != .afterRecording),

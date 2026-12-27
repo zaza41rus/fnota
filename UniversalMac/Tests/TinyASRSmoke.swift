@@ -20,6 +20,7 @@ private final class UpdateLog:@unchecked Sendable {
   defer { UserDefaults.standard.removePersistentDomain(forName:suite) }
   // A failed download must say why, next to the model.
   let missing = SpeechModel(id:"missing",title:"Missing",license:"",source:"",files:[ModelFile(name:"a",remote:"https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/missing",sha256:"",bytes:1)])
+  precondition(store.selected.id == SpeechModel.tinyASR.id && store.tinyASRInsertion == .words,"new installations start with TinyASR, by word")
   store.install(missing);await store.task?.value
   precondition(!store.downloading && store.activeID == nil && store.failures["missing"]?.contains("HTTP 404") == true,"\(store.failures)")
   store.install(.tinyASR)
@@ -33,7 +34,7 @@ private final class UpdateLog:@unchecked Sendable {
   print("Download progress steps:",steps.count)
   precondition(!steps.subtracting(fileEnds).isEmpty,"no progress inside a file: \(steps)")
   precondition(store.installed(.tinyASR) && store.selectedID == SpeechModel.tinyASR.id,"\(store.failures) \(store.status)")
-  precondition(store.tinyASRInsertion == .sentences && store.dictationMode(.tinyASR) == .live && store.dictationMode(.gigaAM) == .afterRecording && store.dictationMode(.gigaAMV4RNNT) == .live)
+  precondition(store.dictationMode(.tinyASR) == .live && store.dictationMode(.gigaAM) == .afterRecording && store.dictationMode(.gigaAMV4RNNT) == .live)
   precondition(SpeechModel.tinyASR.dictationMode == .afterRecording)
   precondition(InferenceProcess.Kind.recognizing(store.folder(.tinyASR)) == .tinyASR && InferenceProcess.Kind.recognizing(store.folder(.gigaAM)) == .batch)
 
