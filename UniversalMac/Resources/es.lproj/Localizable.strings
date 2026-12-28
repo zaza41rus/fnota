@@ -394,7 +394,7 @@
 "Download cancelled" = "Descarga cancelada";
 "Try again" = "Reintentar";
 "Model download failed" = "No se pudo descargar el modelo";
-"Experimental. The same on-device recognition as macOS Dictation. Words appear as you speak, in the chosen language." = "Experimental. El mismo reconocimiento en el dispositivo que Dictado de macOS. Las palabras aparecen mientras hablas, en el idioma elegido.";
+"The same on-device recognition as macOS Dictation. Words appear as you speak, in the chosen language." = "El mismo reconocimiento en el dispositivo que Dictado de macOS. Las palabras aparecen mientras hablas, en el idioma elegido.";
 "One language at a time, including Russian and English" = "Un idioma a la vez, incluidos ruso e inglés";
 "Stored and updated by macOS" = "macOS lo guarda y actualiza";
 "Dictation language" = "Idioma de dictado";

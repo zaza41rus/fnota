@@ -20,9 +20,18 @@ enum AppleSpeech {
   defer { ticker.cancel() }
   try await request.downloadAndInstall()
  }
- static var defaultLocale:String {
-  let preferred = Locale.preferredLanguages.map { String($0.prefix(2)) }
-  return preferred.contains("ru") ? "ru_RU" : preferred.first == "es" ? "es_ES" : "en_US"
+ /// Russian when it is among the macOS languages, otherwise the first language Apple supports.
+ static func defaultLocale(_ preferred:[String] = Locale.preferredLanguages)->String {
+  let known = ["en_US","en_GB","en_AU","en_CA","en_IN","es_ES","es_MX","es_US","de_DE","fr_FR","it_IT","ja_JP","ko_KR","pt_BR","tr_TR","ar_SA","zh_CN","zh_HK","yue_CN"]
+  let languages = preferred.map { Locale(identifier:$0) }
+  if languages.contains(where:{ $0.language.languageCode?.identifier == "ru" }) { return "ru_RU" }
+  for locale in languages {
+   guard let language = locale.language.languageCode?.identifier else { continue }
+   let exact = language+"_"+(locale.region?.identifier ?? "")
+   if known.contains(exact) { return exact }
+   if let close = known.first(where:{ $0.hasPrefix(language+"_") }) { return close }
+  }
+  return "en_US"
  }
 }
 

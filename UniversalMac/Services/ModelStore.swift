@@ -59,13 +59,13 @@ private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked S
  init(root:URL? = nil,preferences:UserDefaults = .standard) {
   self.preferences=preferences
   self.root=root ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("UniversalMac/Models",isDirectory:true)
-  appleLocale=preferences.string(forKey:"appleSpeechLocale") ?? AppleSpeech.defaultLocale
+  appleLocale=preferences.string(forKey:"appleSpeechLocale") ?? AppleSpeech.defaultLocale()
   appleReady=preferences.bool(forKey:"appleSpeechReady")
   tinyASRInsertion=preferences.string(forKey:"tinyASRInsertion").flatMap(TinyASRInsertion.init) ?? .words
-  selectedID=preferences.string(forKey:"speechModelID") ?? SpeechModel.tinyASR.id
+  selectedID=preferences.string(forKey:"speechModelID") ?? SpeechModel.apple.id
   refreshApple()
  }
- var selected:SpeechModel { SpeechModel.catalog.first { $0.id==selectedID } ?? .tinyASR }
+ var selected:SpeechModel { SpeechModel.catalog.first { $0.id==selectedID } ?? .apple }
  func folder(_ model:SpeechModel? = nil) -> URL { root.appendingPathComponent((model ?? selected).id,isDirectory:true) }
  func installed(_ model:SpeechModel) -> Bool {
   _ = revision

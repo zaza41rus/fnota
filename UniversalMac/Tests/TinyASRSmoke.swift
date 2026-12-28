@@ -20,7 +20,7 @@ private final class UpdateLog:@unchecked Sendable {
   defer { UserDefaults.standard.removePersistentDomain(forName:suite) }
   // A failed download must say why, next to the model.
   let missing = SpeechModel(id:"missing",title:"Missing",license:"",source:"",files:[ModelFile(name:"a",remote:"https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/missing",sha256:"",bytes:1)])
-  precondition(store.selected.id == SpeechModel.tinyASR.id && store.tinyASRInsertion == .words,"new installations start with TinyASR, by word")
+  precondition(store.selected.id == SpeechModel.apple.id && store.tinyASRInsertion == .words,"new installations start with Apple Dictation")
   store.install(missing);await store.task?.value
   precondition(!store.downloading && store.activeID == nil && store.failures["missing"]?.contains("HTTP 404") == true,"\(store.failures)")
   store.install(.tinyASR)

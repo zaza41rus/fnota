@@ -16,6 +16,9 @@ import Foundation
   words.add("что бы ни случилось с нами",start:3,end:5,final:false)
   words.add("чтобы ни случилось с нами .",start:3,end:5,final:true)
   precondition(words.words.suffix(6) == ["что","бы","ни","случилось","с","нами"],"\(words.words)")
+  for (preferred,expected) in [(["en-US","ru-US"],"ru_RU"),(["en-GB"],"en_GB"),(["en-DE"],"en_US"),(["uk-UA","de-AT"],"de_DE"),(["zh-Hans-CN"],"zh_CN"),(["fi-FI"],"en_US")] {
+   precondition(AppleSpeech.defaultLocale(preferred) == expected,"\(preferred) → \(AppleSpeech.defaultLocale(preferred))")
+  }
   let locales = await AppleSpeech.locales()
   precondition(locales.contains("ru_RU") && locales.contains("en_US"),"\(locales)")
   // Without the language macOS must report an error instead of hanging.

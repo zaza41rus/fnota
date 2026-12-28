@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## fnota 0.1.7
 
-- Added Apple Dictation as an experimental model. It uses the on-device recognition built into macOS, one language at a time, and inserts words as you speak.
+- Added Apple Dictation, the on-device recognition built into macOS. Words appear as you speak. It recognizes one language at a time; choose it next to the model.
+- Apple Dictation is the default for new installations. If you already use another model, it stays selected.
 
 ## fnota 0.1.6
 

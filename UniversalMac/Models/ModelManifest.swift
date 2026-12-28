@@ -34,7 +34,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
  /// Provided by macOS, so there are no files to keep in fnota's folder.
  var isApple:Bool { id == Self.apple.id }
  var purpose:String {
-  if isApple { return "Experimental. The same on-device recognition as macOS Dictation. Words appear as you speak, in the chosen language." }
+  if isApple { return "The same on-device recognition as macOS Dictation. Words appear as you speak, in the chosen language." }
   if id == Self.gigaAMV4CTC.id || id == Self.gigaAMV4RNNT.id { return "Russian and English dictation with punctuation and number formatting." }
   if dictationMode == .live { return "Streams Russian dictation locally and inserts words as you speak." }
   switch architecture {
@@ -64,7 +64,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   }
  }
  var size:String { ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file) }
- static var catalog:[SpeechModel] { [.tinyASR,.apple,.gigaAMV4RNNT,.gigaAMV4CTC,.gigaAM,.tOne,.ctc,.whisperTiny]+expanded }
+ static var catalog:[SpeechModel] { [.apple,.tinyASR,.gigaAMV4RNNT,.gigaAMV4CTC,.gigaAM,.tOne,.ctc,.whisperTiny]+expanded }
  static let gigaAMV4RNNT:SpeechModel = {
   let base="https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/00936113c4ccdb679da0212ebdef8e52b73aac48/rnnt-streaming-640ms/"
   let artifacts:[(String,String,Int64)] = [
