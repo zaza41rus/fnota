@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: test_tinyasr.sh path/to/fnota.app. Downloads the model (about 40 MB).
+# Usage: test_apple_speech.sh path/to/fnota.app
 set -euo pipefail
 app="$(cd "$1" && pwd)/Contents"
 cd "$(dirname "$0")/.."

@@ -4,7 +4,7 @@ import Foundation
   var words = SettledWords()
   words.add("Сегодня",start:0,end:1,final:false)
   words.add("Сегодня хорошая пого",start:0,end:2,final:false)
-  precondition(words.words.isEmpty)
+  precondition(words.words == ["Сегодня"],"\(words.words)")
   words.add("Сегодня хорошая погода мы",start:0,end:3,final:false)
   precondition(words.words == ["Сегодня","хорошая"],"\(words.words)")
   // The next phrase must not get ahead of the current one.
