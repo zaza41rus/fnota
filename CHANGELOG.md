@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added Apple Dictation as an experimental model. It uses the on-device recognition built into macOS, one language at a time, and inserts words as you speak.
+
 ## fnota 0.1.6
 
 - Added the TinyASR model for Russian, English and Ukrainian, a download of about 40 MB. Text can appear by word as you speak, by sentence, or after recording. fnota picks the language of each recording, and considers Ukrainian only when it is among your macOS languages.

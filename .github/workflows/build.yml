@@ -87,6 +87,9 @@ jobs:
       - name: Test TinyASR
         run: bash script/test_tinyasr.sh dist.noindex/fnota.app
 
+      - name: Test Apple speech
+        run: bash script/test_apple_speech.sh dist.noindex/fnota.app
+
       - name: Check launch
         run: |
           open -n dist.noindex/fnota.app

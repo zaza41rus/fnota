@@ -150,9 +150,15 @@ private final class SpeechWorker: @unchecked Sendable {
  }
 }
 
+protocol LiveSession:AnyObject,Sendable {
+ var interrupted:Bool { get }
+ func accept(_ buffer:AVAudioPCMBuffer)
+ func finish() async -> [String]
+}
+
 /// A session owns the native stream on a single queue. The microphone tap submits
 /// owned samples, and finish is enqueued after the tap has been removed.
-final class LiveSpeechSession: @unchecked Sendable {
+final class LiveSpeechSession: LiveSession, @unchecked Sendable {
  private let queue = SpeechWorker.queue
  private var worker:SpeechWorker?
  private(set) var interrupted = false

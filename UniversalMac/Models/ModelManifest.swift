@@ -22,7 +22,7 @@ enum TinyASRInsertion:String,CaseIterable,Identifiable,Sendable {
 struct SpeechModel: Codable, Sendable, Identifiable {
  let id: String; let title: String; let license: String; let source: String; let files: [ModelFile]
  enum DictationMode { case afterRecording, live }
- var dictationMode: DictationMode { id == Self.tOne.id || id == Self.gigaAMV4RNNT.id ? .live : .afterRecording }
+ var dictationMode: DictationMode { id == Self.tOne.id || id == Self.gigaAMV4RNNT.id || isApple ? .live : .afterRecording }
  enum Architecture:Int32 { case ctc=0,whisper=1,parakeet=2,senseVoice=3,tinyASR=4 }
  var architecture:Architecture {
   if id.hasPrefix("tinyasr-") { return .tinyASR }
@@ -31,7 +31,10 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   if id.hasPrefix("sensevoice-") { return .senseVoice }
   return .ctc
  }
+ /// Provided by macOS, so there are no files to keep in fnota's folder.
+ var isApple:Bool { id == Self.apple.id }
  var purpose:String {
+  if isApple { return "Experimental. The same on-device recognition as macOS Dictation. Words appear as you speak, in the chosen language." }
   if id == Self.gigaAMV4CTC.id || id == Self.gigaAMV4RNNT.id { return "Russian and English dictation with punctuation and number formatting." }
   if dictationMode == .live { return "Streams Russian dictation locally and inserts words as you speak." }
   switch architecture {
@@ -48,8 +51,9 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   case .ctc:return id == Self.gigaAM.id ? "Russian dictation with punctuation and normalization. Russian only; larger download than Whisper Tiny." : "Russian recognition without built-in punctuation. Useful for plain transcripts; punctuation needs manual editing."
   }
  }
- var sourceURL:URL { URL(string:"https://huggingface.co/"+source.components(separatedBy:" · ")[0])! }
+ var sourceURL:URL { URL(string:isApple ? "https://support.apple.com/guide/mac-help/mh40584/mac" : "https://huggingface.co/"+source.components(separatedBy:" · ")[0])! }
  var language:String {
+  if isApple { return "One language at a time, including Russian and English" }
   if id == Self.gigaAMV4CTC.id || id == Self.gigaAMV4RNNT.id { return "Russian and English" }
   switch architecture {
   case .tinyASR:return "Russian, English and Ukrainian"
@@ -60,7 +64,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   }
  }
  var size:String { ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file) }
- static var catalog:[SpeechModel] { [.tinyASR,.gigaAMV4RNNT,.gigaAMV4CTC,.gigaAM,.tOne,.ctc,.whisperTiny]+expanded }
+ static var catalog:[SpeechModel] { [.tinyASR,.apple,.gigaAMV4RNNT,.gigaAMV4CTC,.gigaAM,.tOne,.ctc,.whisperTiny]+expanded }
  static let gigaAMV4RNNT:SpeechModel = {
   let base="https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/00936113c4ccdb679da0212ebdef8e52b73aac48/rnnt-streaming-640ms/"
   let artifacts:[(String,String,Int64)] = [
@@ -72,6 +76,7 @@ struct SpeechModel: Codable, Sendable, Identifiable {
   ]
   return SpeechModel(id:"gigaam-v4-rnnt-streaming-int8",title:"GigaAM-v4 RNNT",license:"MIT",source:"ai-babai/gigaam-v4-onnx · 0093611",files:artifacts.map { ModelFile(name:$0.0,remote:base+$0.0,sha256:$0.1,bytes:$0.2) })
  }()
+ static let apple = SpeechModel(id:"apple-dictation",title:"Apple Dictation",license:"macOS",source:"Apple",files:[])
  static let tinyASR:SpeechModel = {
   let base="https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/"
   let artifacts:[(String,String,String,Int64)] = [

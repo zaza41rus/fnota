@@ -17,15 +17,16 @@ struct SpeechSettingsView:View {
        Text(model.title).font(.headline)
        modeLabel(model).font(.caption.weight(.medium))
        Text(L(model.language)).font(.callout).foregroundStyle(.secondary)
-       Text("\(model.size) · CPU · \(model.license)").font(.caption).foregroundStyle(.secondary)
+       Text(model.isApple ? L("Stored and updated by macOS") : "\(model.size) · CPU · \(model.license)").font(.caption).foregroundStyle(.secondary)
        Text(L(model.purpose)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
        HStack(spacing:12) {
         Link("Learn more…",destination:model.sourceURL)
-        if state.models.installed(model) {
+        if state.models.installed(model),!model.isApple {
          Button("Delete…",role:.destructive) { state.models.remove(model) }.buttonStyle(.plain).foregroundStyle(.red).disabled(busy)
         }
        }.font(.callout)
        if model.architecture == .tinyASR { TinyASRInsertionPicker(models:state.models).disabled(busy) }
+       if model.isApple { AppleLanguagePicker(models:state.models).disabled(busy) }
        SpeechDownloadStatus(models:state.models,model:model)
       }.frame(maxWidth:.infinity,alignment:.leading)
       Group {
@@ -46,7 +47,7 @@ struct SpeechSettingsView:View {
    if !state.models.status.isEmpty { Section { Text(L(state.models.status)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) } }
    Section {
     HStack {
-     Button("Verify active model") { state.models.verify() }.disabled(busy || !state.models.installed)
+     Button("Verify active model") { state.models.verify() }.disabled(busy || !state.models.installed || state.models.selected.isApple)
      Spacer()
      Button("Show models in Finder") { try? FileManager.default.createDirectory(at:state.models.root,withIntermediateDirectories:true);NSWorkspace.shared.open(state.models.root) }
     }
@@ -65,13 +66,24 @@ private struct TinyASRInsertionPicker:View {
  }
 }
 
+private struct AppleLanguagePicker:View {
+ @Bindable var models:ModelStore
+ private func name(_ locale:String)->String { Locale.current.localizedString(forIdentifier:locale) ?? locale }
+ var body:some View {
+  let locales = Set(models.appleLocales+[models.appleLocale]).sorted { name($0) < name($1) }
+  Picker("Dictation language",selection:$models.appleLocale) {
+   ForEach(locales,id:\.self) { locale in Text(name(locale)).tag(locale) }
+  }.pickerStyle(.menu).fixedSize()
+ }
+}
+
 /// Progress, or the reason of a failure, next to the model it belongs to.
 private struct SpeechDownloadStatus:View {
  let models:ModelStore
  let model:SpeechModel
- private var fraction:Double { min(1,Double(models.received)/Double(max(1,model.bytes))) }
+ private var fraction:Double { min(1,Double(models.received)/Double(model.isApple ? 100 : max(1,model.bytes))) }
  private var amount:String {
-  String(format:L("%@ of %@"),ByteCountFormatter.string(fromByteCount:models.received,countStyle:.file),model.size)
+  model.isApple ? "\(models.received)%" : String(format:L("%@ of %@"),ByteCountFormatter.string(fromByteCount:models.received,countStyle:.file),model.size)
  }
  var body:some View {
   if models.activeID == model.id {

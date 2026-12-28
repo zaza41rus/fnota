@@ -29,7 +29,7 @@ final class AudioWriter: @unchecked Sendable {
  nonisolated private static func tap(_ sink:AudioWriter) -> AVAudioNodeTapBlock {
   { buffer,_ in sink.append(buffer) }
  }
- nonisolated private static func liveTap(_ session:LiveSpeechSession) -> AVAudioNodeTapBlock {
+ nonisolated private static func liveTap(_ session:any LiveSession) -> AVAudioNodeTapBlock {
   { buffer,_ in session.accept(buffer) }
  }
  nonisolated private static func adaptedTap(_ sink:@escaping AVAudioNodeTapBlock,_ adapter:FormatAdapter) -> AVAudioNodeTapBlock {
@@ -65,7 +65,7 @@ final class AudioWriter: @unchecked Sendable {
    level(max(0,min(1,(decibels+55)/37)))
   }
  }
- func start(live:LiveSpeechSession? = nil,level:@escaping @Sendable (Float)->Void) async throws {
+ func start(live:(any LiveSession)? = nil,level:@escaping @Sendable (Float)->Void) async throws {
   guard await AVCaptureDevice.requestAccess(for:.audio) else { throw AppFailure.message("Allow microphone access in macOS Settings.") }
   let node = engine.inputNode; let format = node.outputFormat(forBus:0)
   guard format.sampleRate > 0,format.channelCount > 0 else { throw AppFailure.message("Microphone unavailable") }
