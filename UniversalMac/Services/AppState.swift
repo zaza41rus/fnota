@@ -9,7 +9,7 @@ import OSLog
  let overlay = Overlay()
  let audio = AudioCapture()
  let speech = GigaAMEngine()
- private var liveSpeech:LiveSpeechSession?
+ private var liveSpeech:(any LiveSession)?
  private var liveID:UUID?
  private var liveInsertedCount = 0
  private var liveInsertionBlocked = false
@@ -228,13 +228,23 @@ import OSLog
   do {
    if models.dictationMode(model) == .live {
     let id = UUID()
-    let live = LiveSpeechSession { [weak self] words in
+    let update:@Sendable ([String])->Void = { [weak self] words in
      Task { @MainActor [weak self] in
       guard let self,self.liveID == id else { return }
       self.queueLiveWords(words)
      }
     }
-    let ready = live.prepare(model:model,folder:folder,insertion:models.tinyASRInsertion)
+    let live:any LiveSession
+    let ready:AsyncThrowingStream<Void,Error>
+    if model.isApple {
+     let session = AppleLiveSession(onUpdate:update)
+     ready = session.prepare(locale:models.appleLocale)
+     live = session
+    } else {
+     let session = LiveSpeechSession(onUpdate:update)
+     ready = session.prepare(model:model,folder:folder,insertion:models.tinyASRInsertion)
+     live = session
+    }
     liveID = id
     liveInsertedCount = 0
     liveInsertionBlocked = false
@@ -386,7 +396,7 @@ import OSLog
   }
  }
 
- private func finishLiveDictation(_ live:LiveSpeechSession) async {
+ private func finishLiveDictation(_ live:any LiveSession) async {
   recording = false
   processing = true
   liveID = nil

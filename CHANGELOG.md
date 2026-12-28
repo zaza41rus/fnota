@@ -1,5 +1,10 @@
 # Changelog
 
+## fnota 0.1.7
+
+- Added Apple Dictation, the on-device recognition built into macOS. Words appear as you speak. It recognizes one language at a time; choose it next to the model.
+- Apple Dictation is the default for new installations. If you already use another model, it stays selected.
+
 ## fnota 0.1.6
 
 - Added the TinyASR model for Russian, English and Ukrainian, a download of about 40 MB. Text can appear by word as you speak, by sentence, or after recording. fnota picks the language of each recording, and considers Ukrainian only when it is among your macOS languages.

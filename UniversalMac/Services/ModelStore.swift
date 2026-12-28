@@ -26,17 +26,50 @@ private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked S
  func dictationMode(_ model:SpeechModel)->SpeechModel.DictationMode {
   model.architecture == .tinyASR ? (tinyASRInsertion == .afterRecording ? .afterRecording : .live) : model.dictationMode
  }
+ /// Language of Apple recognition, and whether macOS already has its model.
+ var appleLocale:String { didSet { preferences.set(appleLocale,forKey:"appleSpeechLocale");appleReady=false;failures[SpeechModel.apple.id]=nil;refreshApple() } }
+ private(set) var appleReady:Bool { didSet { preferences.set(appleReady,forKey:"appleSpeechReady") } }
+ private(set) var appleLocales:[String]=[]
+ private func refreshApple() {
+  Task {
+   if appleLocales.isEmpty { appleLocales=await AppleSpeech.locales() }
+   let locale=appleLocale,ready=await AppleSpeech.installed(locale)
+   if locale==appleLocale,ready != appleReady { appleReady=ready }
+  }
+ }
+ private func installApple() {
+  let id=SpeechModel.apple.id,locale=appleLocale
+  downloading=true;activeID=id;received=0;failures[id]=nil;status="";phase="Connecting…"
+  task=Task {
+   defer { downloading=false;activeID=nil;revision += 1 }
+   do {
+    try await AppleSpeech.install(locale) { fraction in
+     if self.activeID==id,fraction > 0 { self.received=Int64(fraction*100);self.phase="Downloading…" }
+    }
+    try Task.checkCancellation()
+    guard await AppleSpeech.installed(locale) else { throw AppFailure.message("macOS did not install this language") }
+    appleReady=true;selectedID=id;status="Model installed, verified and selected"
+   } catch {
+    if error is CancellationError || Task.isCancelled { status="Download cancelled" }
+    else { failures[id]=error.localizedDescription+" "+L("Turn on Dictation for this language in System Settings → Keyboard, then try again.") }
+   }
+  }
+ }
  var task:Task<Void,Never>?
  init(root:URL? = nil,preferences:UserDefaults = .standard) {
   self.preferences=preferences
   self.root=root ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("UniversalMac/Models",isDirectory:true)
+  appleLocale=preferences.string(forKey:"appleSpeechLocale") ?? AppleSpeech.defaultLocale()
+  appleReady=preferences.bool(forKey:"appleSpeechReady")
   tinyASRInsertion=preferences.string(forKey:"tinyASRInsertion").flatMap(TinyASRInsertion.init) ?? .words
-  selectedID=preferences.string(forKey:"speechModelID") ?? SpeechModel.tinyASR.id
+  selectedID=preferences.string(forKey:"speechModelID") ?? SpeechModel.apple.id
+  refreshApple()
  }
- var selected:SpeechModel { SpeechModel.catalog.first { $0.id==selectedID } ?? .tinyASR }
+ var selected:SpeechModel { SpeechModel.catalog.first { $0.id==selectedID } ?? .apple }
  func folder(_ model:SpeechModel? = nil) -> URL { root.appendingPathComponent((model ?? selected).id,isDirectory:true) }
  func installed(_ model:SpeechModel) -> Bool {
   _ = revision
+  if model.isApple { return appleReady }
   return model.files.allSatisfy { let attrs=try? FileManager.default.attributesOfItem(atPath:folder(model).appendingPathComponent($0.name).path);return (attrs?[.size] as? NSNumber)?.int64Value == $0.bytes }
  }
  var installed:Bool { installed(selected) }
@@ -50,6 +83,7 @@ private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked S
  func install(_ model:SpeechModel? = nil) {
   guard !downloading else { return };let model=model ?? selected
   guard !installed(model) else { select(model);return }
+  if model.isApple { installApple();return }
   downloading=true;activeID=model.id;received=0;failures[model.id]=nil;status="";phase="Connecting…"
   let destination=folder(model)
   task=Task {

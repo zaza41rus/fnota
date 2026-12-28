@@ -7,7 +7,7 @@ import Foundation
   let store=ModelStore(root:root,preferences:prefs)
   precondition(SpeechModel.catalog.contains { $0.id == SpeechModel.parakeetUltra.id })
   let engine=GigaAMEngine()
-  precondition(SpeechModel.catalog.filter { $0.dictationMode == .live }.map(\.id) == [SpeechModel.gigaAMV4RNNT.id,SpeechModel.tOne.id])
+  precondition(SpeechModel.catalog.filter { $0.dictationMode == .live }.map(\.id) == [SpeechModel.apple.id,SpeechModel.gigaAMV4RNNT.id,SpeechModel.tOne.id])
   for model in SpeechModel.catalog where model.dictationMode == .afterRecording {
    precondition(store.installed(model),model.id)
    store.select(model);precondition(store.selectedID==model.id)
