@@ -110,10 +110,51 @@ private final class UpdateLog:@unchecked Sendable {
    print("live",name,insertion.rawValue,"loaded in",loaded,"finished in",released.duration(to:.now),"→",words.joined(separator:" "))
    for (at,count) in log.entries { print("  \(at): \(count) words") }
    precondition(!live.interrupted && expected.allSatisfy { text.components(separatedBy:$0).count == 2 },text)
+   // The second pass hears the same recording as a whole.
+   let refining = ContinuousClock.now
+   let better = await live.refine()
+   print("  corrected in",refining.duration(to:.now),"→",better ?? "nothing")
+   precondition(better.map { full in expected.allSatisfy { full.lowercased().contains($0) } } == true,"\(better ?? "nil")")
    let plain = words.map { $0.lowercased().filter(\.isLetter) }
    precondition(!zip(plain,plain.dropFirst()).contains { $0 == $1 },"repeated word: \(text)")
    precondition(log.entries.count >= (insertion == .words && name == "live" ? 4 : 1),"not live: \(log.entries)")
   }
+
+  // Subtitles: another language in the same stream, and the speed of recognition.
+  let captions = SpeechWorker.captions(folder:store.folder(.tinyASR))!
+  var caption = CaptionText(),sentences:[String] = [],heard:[String] = [],clock = 0.0
+  let captionsBegan = ContinuousClock.now
+  for name in ["english","live","english","english"] {
+   let spoken = try AVAudioFile(forReading:root.appendingPathComponent(name+".aiff"))
+   let whole = AVAudioPCMBuffer(pcmFormat:spoken.processingFormat,frameCapacity:AVAudioFrameCount(spoken.length))!
+   try spoken.read(into:whole)
+   let rate = whole.format.sampleRate,step = Int(rate*0.3)
+   let samples = Array(UnsafeBufferPointer(start:whole.floatChannelData![0],count:Int(whole.frameLength)))+[Float](repeating:0,count:Int(rate*2))
+   for start in stride(from:0,to:samples.count,by:step) {
+    let part = Array(samples[start..<min(samples.count,start+step)])
+    clock += Double(part.count)/rate
+    let reply = captions.request(part,rate:Int32(rate),finished:false)!.1
+    let update = try JSONDecoder().decode(CaptionUpdate.self,from:Data(reply.utf8))
+    sentences += caption.add(update,now:clock)
+    if heard.last != update.language,!update.language.isEmpty { heard.append(update.language) }
+   }
+  }
+  print("captions:",clock,"s of audio in",captionsBegan.duration(to:.now),heard,sentences)
+  precondition(heard.first == "en" && heard.contains("ru") && sentences.count >= 6,"\(heard) \(sentences)")
+  precondition(sentences.contains { $0.lowercased().contains("weather") } && sentences.contains { $0.lowercased().contains("ужин") })
+
+  // Needs macOS permission, which a test machine may not have, so this only reports.
+  do {
+   let audio = SystemAudio()
+   let rate = try await audio.start()
+   let say = Process()
+   say.executableURL = URL(fileURLWithPath:"/usr/bin/say")
+   say.arguments = ["testing the sound of this Mac"]
+   try say.run()
+   try await Task.sleep(for:.seconds(4))
+   print("system audio: rate",rate,"samples",audio.take().count,"sound",audio.heard,"playing",SystemAudio.playing())
+   audio.stop()
+  } catch { print("system audio unavailable:",error) }
 
   let silence = root.appendingPathComponent("silence.caf")
   let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:2)!

@@ -14,6 +14,8 @@ rm -rf "$APP"
 ditto "$DERIVED_DATA/Build/Products/$CONFIGURATION/$APP_NAME" "$APP"
 mkdir -p "$APP/Contents/Frameworks" "$APP/Contents/Resources"
 /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist"
+# Xcode has no build setting for this key, and without it macOS silences system audio.
+plutil -replace NSAudioCaptureUsageDescription -string "Recognizes speech that this Mac plays to show subtitles. Audio stays on your Mac." "$APP/Contents/Info.plist"
 cp "$ROOT_DIR"/Vendor/sherpa-onnx-gigaam-preview-osx-arm64/lib/{libsherpa-onnx-c-api.dylib,libonnxruntime.dylib} "$APP/Contents/Frameworks/"
 cp "$ROOT_DIR/Vendor/native-libs/libctranslate2.4.8.3.dylib" "$APP/Contents/Frameworks/"
 install_name_tool -id @rpath/libctranslate2.4.8.3.dylib "$APP/Contents/Frameworks/libctranslate2.4.8.3.dylib"

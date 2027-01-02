@@ -27,6 +27,7 @@ You can also find these instructions in **Settings → About fnota**.
 | Feature | How to use it | Permissions |
 | --- | --- | --- |
 | Dictation | Hold **fn** to dictate. Apple Dictation, the default model, uses the on-device recognition built into macOS and inserts words as you speak in the language you choose. TinyASR does the same for Russian, English and Ukrainian and picks the language itself. Most other models insert the full transcript on release. GigaAM-v4 RNNT offers live Russian and English dictation with punctuation. T-one offers live Russian dictation. The soft wave at the bottom of the focused window indicates recording. | Microphone and Accessibility |
+| Subtitles | Turn on **Subtitles** in the menu. Speech in any application, such as a video in the browser, appears at the bottom of the screen in Russian, English or Ukrainian. With a translation model installed, it appears in the language chosen in **Settings → Browser translation**. Requires the TinyASR model. | System audio recording |
 | Browser translation | Double-press **fn** in Safari or Chrome to translate a selection or the page. Repeat to restore the original. PDF and text in images are unsupported. | Accessibility, browser Automation, and Allow JavaScript from Apple Events |
 | Keep Awake | Turn it on from the menu bar. A pink dot next to **fn** shows that it is active. The closed-lid mode temporarily prevents normal sleep. | Administrator approval for the closed-lid helper |
 
@@ -35,7 +36,7 @@ Install compatible models in fnota before using dictation or translation. Choose
 ## Privacy and limitations
 
 - Dictation, translation, and layout correction run on your Mac. Model catalogs and downloads use the internet and send ordinary request data to third-party hosts.
-- Models that insert after recording use a temporary audio file that fnota removes on normal completion. Live dictation processes microphone audio in memory. Transcribed text may remain in the system clipboard or in clipboard managers.
+- Models that insert after recording use a temporary audio file that fnota removes on normal completion. Live dictation and subtitles process audio in memory. Transcribed text may remain in the system clipboard or in clipboard managers.
 - Layout correction uses global keyboard events. You can disable the feature in fnota or revoke its permissions in **System Settings → Privacy & Security**.
 - Models can use substantial disk space and memory. Review important text after dictation, translation, or layout correction.
 

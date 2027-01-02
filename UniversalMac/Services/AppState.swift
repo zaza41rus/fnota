@@ -19,6 +19,12 @@ import OSLog
  private var batchModelFolder:URL?
  let translator = LocalTranslationEngine()
  let secondTranslator=LocalTranslationEngine()
+ let captions = LiveCaptions()
+ /// The language subtitles are translated into, or "none" to show the speech itself.
+ var captionLanguage = UserDefaults.standard.string(forKey:"captionLanguage") ?? "" {
+  didSet { UserDefaults.standard.set(captionLanguage,forKey:"captionLanguage") }
+ }
+ var captionTarget:String { captionLanguage.isEmpty ? uiLanguage : captionLanguage }
  var uiLanguage=UserDefaults.standard.string(forKey:"uiLanguage") ?? "en" { didSet { UserDefaults.standard.set(uiLanguage,forKey:"uiLanguage") } }
  var voiceEnabled:Bool { models.installed }
  var translationEnabled:Bool { !translationFolders.isEmpty && translationFolders.allSatisfy { (try? TranslationModels.inspect($0,calculateSize:false)) != nil } }
@@ -119,6 +125,12 @@ import OSLog
  func startServices() {
   guard !servicesStarted else { return };servicesStarted = true
   if UserDefaults.standard.bool(forKey:"keepAwakeEnabled") { sleep.start() }
+  captions.route = { [weak self] language in
+   guard let self,self.captionTarget != "none" else { return [] }
+   return self.translationModels.route(from:language,to:self.captionTarget)
+  }
+  captions.paused = { [weak self] in self.map { $0.recording || $0.startingRecording || $0.processing } ?? false }
+  captions.onProblem = { [weak self] text in self?.overlay.notify(text) }
   overlay.onStatus = { [weak self] text in self?.message = text }
   shortcuts.onAction = { [weak self] id,down in
    guard let self else { return }
@@ -168,6 +180,17 @@ import OSLog
     self?.refreshSystemState()
    }
   }
+ }
+ /// Returns false when the speech model has to be downloaded first.
+ func setCaptions(_ enabled:Bool)->Bool {
+  guard enabled else { captions.stop();return true }
+  guard models.installed(.tinyASR) else {
+   overlay.notify("Subtitles use the TinyASR model. Download it in Settings → Dictation.")
+   return false
+  }
+  translationModels.refreshInstalled()
+  captions.start(folder:models.folder(.tinyASR))
+  return true
  }
  func setAwake(_ enabled:Bool) {
   if enabled { sleep.clearApplication();sleep.setDuration(121) }
@@ -421,10 +444,21 @@ import OSLog
     }
    }
   }
+  var complete = text
+  var correction = SelectionBridge.LiveInsertion.deferred
+  if !text.isEmpty,remaining.isEmpty || pastedRemaining,!liveInsertionUnconfirmed,!live.interrupted,
+     let better = await live.refine(),better != text,DictationCorrection.plausible(better,for:text) {
+   correction = await bridge.correctDictation(better)
+   complete = better
+   NSPasteboard.general.clearContents()
+   NSPasteboard.general.setString(better,forType:.string)
+  }
   message = text.isEmpty ? "No speech detected" : remaining.isEmpty || pastedRemaining ? "Text inserted and copied" : "Remaining dictation copied. Paste with ⌘V."
   if bridge.sentWithoutReadback && !text.isEmpty {
    NSPasteboard.general.clearContents()
-   NSPasteboard.general.setString(text,forType:.string)
+   NSPasteboard.general.setString(complete,forType:.string)
+   message = "Check insertion. Full dictation copied."
+  } else if correction == .unconfirmed {
    message = "Check insertion. Full dictation copied."
   } else if liveInsertionUnconfirmed {
    message = "Check insertion before pasting. Unconfirmed words copied."

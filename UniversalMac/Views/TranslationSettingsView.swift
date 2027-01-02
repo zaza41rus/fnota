@@ -44,6 +44,20 @@ struct TranslationSettingsView:View {
      Text("Choose the source and target languages. Translation runs locally after download.").font(.callout).foregroundStyle(.secondary)
     }
    }
+   Section {
+    Picker("Translate subtitles into",selection:Binding(get:{state.captionTarget},set:{state.captionLanguage=$0})) {
+     Text("Do not translate").tag("none")
+     ForEach(captionLanguages,id:\.self) { Text(TranslationCatalogItem.language($0)).tag($0) }
+    }
+    if state.captionTarget != "none",state.captionTarget != "en",state.translationModels.route(from:"en",to:state.captionTarget).isEmpty {
+     Text("Download a model from English into this language above to see a translation. Without it, subtitles show the speech itself.").font(.callout).foregroundStyle(.secondary)
+    }
+   } header: {
+    VStack(alignment:.leading,spacing:4) {
+     Text("Subtitles").font(.headline)
+     Text("Turn them on in the fnota menu. Speech from any application is recognized and translated on this Mac.").font(.callout).foregroundStyle(.secondary)
+    }
+   }
    if state.translationModels.busy { Section { ProgressView();Button("Cancel") { state.translationModels.task?.cancel() } } }
    if !state.translationModels.status.isEmpty,!state.translationModels.status.hasPrefix("Available language pairs:") {
     Section { Text(L(state.translationModels.status)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
@@ -62,6 +76,7 @@ struct TranslationSettingsView:View {
   }.formStyle(.grouped)
    .onAppear { if state.translationModels.allAvailable.isEmpty { state.translationModels.refreshCatalog() } }
  }
+ private var captionLanguages:[String] { Array(Set(state.translationModels.installedModels.map(\.to)+[state.uiLanguage]+(state.captionTarget == "none" ? [] : [state.captionTarget]))).sorted() }
  private func activatePlan() { state.translationModels.downloadPlan { await state.activateTranslationRoute($0) } }
  private var languages:[String] { Array(Set(state.translationModels.languages+[state.translationModels.sourceLanguage,state.translationModels.targetLanguage])).sorted() }
  private func installedRow(_ info:TranslationModelInfo) -> some View {

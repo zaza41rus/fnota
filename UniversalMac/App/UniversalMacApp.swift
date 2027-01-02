@@ -243,6 +243,7 @@ import SwiftUI
 
  func applicationWillTerminate(_ notification: Notification) {
   state.overlay.hideRecording()
+  state.captions.stop()
   state.audio.restoreOutput()
   state.sleep.stop(preservePreference:true)
   state.shortcuts.unregister()

@@ -23,9 +23,11 @@ runcheck BrowserScript Services/{BrowserTranslation,Localization}.swift Models/M
 runcheck FnGesture Models/FnGesture.swift
 runcheck ClosedLidLease Helper/LeasePolicy.swift
 runcheck PermissionDiagnostics Services/{BrowserTranslation,PermissionDiagnostics,Localization}.swift Models/ModelManifest.swift
-runcheck Dictation Services/{SelectionBridge,Overlay,Localization}.swift
+runcheck DictationCorrection Models/DictationCorrection.swift
+runcheck CaptionText Models/CaptionText.swift
+runcheck Dictation Services/{SelectionBridge,Overlay,Localization}.swift Models/DictationCorrection.swift
 swiftc -parse-as-library Tests/BrowserToggleSmoke.swift -o dist.noindex/browser
 dist.noindex/browser Resources/browserTranslation.js
 runcheck Countdown Services/{SleepController,Localization}.swift dist.noindex/LidStub.swift
 runcheck SleepPolicy Services/{SleepController,Localization}.swift dist.noindex/LidStub.swift
-runcheck SettingsWindow Services/SelectionBridge.swift
+runcheck SettingsWindow Services/SelectionBridge.swift Models/DictationCorrection.swift

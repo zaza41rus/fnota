@@ -18,7 +18,7 @@ fi
 MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --quiet --release --features c-api \
   --manifest-path "$source/Cargo.toml" --target aarch64-apple-darwin --target-dir "$source/target"
 swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macosx27.0 \
-  Models/ModelManifest.swift Services/{Localization,InferenceProcess}.swift Helper/TinyASRMain.swift \
+  Models/{ModelManifest,CaptionText}.swift Services/{Localization,InferenceProcess}.swift Helper/TinyASRMain.swift \
   -import-objc-header Helper/TinyASR-Bridging.h -I "$source/include" -Xcc -I"$source/include" \
   "$source/target/aarch64-apple-darwin/release/libtinyasr.a" -lz -o "$output"
 strip -S "$output"

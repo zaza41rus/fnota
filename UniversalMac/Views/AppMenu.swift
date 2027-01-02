@@ -15,6 +15,7 @@ struct AppMenu:View {
  var body:some View {
   VStack(spacing:0) {
    awakeRow
+   captionsRow
    if codexLimits.isRunning {
     LimitsView(title:"Codex limits",hint:"Opens ChatGPT Usage in your browser",
                usagePage:"https://chatgpt.com/settings/usage",
@@ -74,6 +75,16 @@ struct AppMenu:View {
     }
    }
   }
+ }
+
+ private var captionsRow:some View {
+  HStack(alignment:.center,spacing:8) {
+   Text("Subtitles")
+   Spacer(minLength:0)
+   Toggle("Subtitles",isOn:Binding(get:{state.captions.running},set:{ enabled in
+    if !state.setCaptions(enabled) { openSettings("speech") }
+   })).labelsHidden().toggleStyle(.switch).fixedSize()
+  }.frame(minHeight:32).help("Subtitles for any sound this Mac plays")
  }
 
  private var detailsDivider:some View {

@@ -43,7 +43,11 @@ jobs:
           "$RUNNER_TEMP/scripts"
           swiftc -parse-as-library Tests/BrowserToggleSmoke.swift -o "$RUNNER_TEMP/browser"
           "$RUNNER_TEMP/browser" Resources/browserTranslation.js
-          swiftc Services/{SelectionBridge,Overlay,Localization}.swift Tests/DictationSmoke.swift -o "$RUNNER_TEMP/dictation"
+          swiftc -swift-version 6 -parse-as-library Models/DictationCorrection.swift Tests/DictationCorrectionSmoke.swift -o "$RUNNER_TEMP/correction"
+          "$RUNNER_TEMP/correction"
+          swiftc -swift-version 6 -parse-as-library Models/CaptionText.swift Tests/CaptionTextSmoke.swift -o "$RUNNER_TEMP/captions"
+          "$RUNNER_TEMP/captions"
+          swiftc Services/{SelectionBridge,Overlay,Localization}.swift Models/DictationCorrection.swift Tests/DictationSmoke.swift -o "$RUNNER_TEMP/dictation"
           "$RUNNER_TEMP/dictation"
           swiftc -swift-version 6 -parse-as-library Services/FormatAdapter.swift Tests/FormatAdapterSmoke.swift -o "$RUNNER_TEMP/format"
           "$RUNNER_TEMP/format"

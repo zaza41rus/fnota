@@ -60,7 +60,7 @@ actor GigaAMEngine: SpeechEngine {
 
 // Only the serial recognition queue touches the worker and its idle slot.
 // A pipe carries mono PCM and returns UTF-8. EOF or a timeout ends this session.
-private final class SpeechWorker: @unchecked Sendable {
+final class SpeechWorker: @unchecked Sendable {
  static let queue = DispatchQueue(label:"local.fnota.live-dictation",qos:.userInitiated)
  nonisolated(unsafe) private static var idle:SpeechWorker?
  private let process = Process()
@@ -88,9 +88,20 @@ private final class SpeechWorker: @unchecked Sendable {
   if let worker = idle {
    idle = nil
    if worker.arguments == arguments,worker.signature == signature,worker.process.isRunning,
-      worker.request([],rate:0,finished:false,restart:true) != nil { return worker }
+      worker.request([],rate:0,finished:false,command:-1) != nil { return worker }
    worker.close()
   }
+  return launch(executable,arguments:arguments,signature:signature)
+ }
+
+ /// A worker of its own for subtitles, which run alongside dictation.
+ static func captions(folder:URL)->SpeechWorker? {
+  guard let executable = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("fnota-tinyasr"),
+        FileManager.default.isExecutableFile(atPath:executable.path) else { return nil }
+  return launch(executable,arguments:["captions",folder.path],signature:[])
+ }
+
+ private static func launch(_ executable:URL,arguments:[String],signature:[Date?])->SpeechWorker? {
   let worker = SpeechWorker(arguments:arguments,signature:signature)
   worker.process.executableURL = executable
   worker.process.arguments = arguments
@@ -116,6 +127,13 @@ private final class SpeechWorker: @unchecked Sendable {
    if let self,self.lease == token,Self.idle === self { Self.idle = nil }
   }
  }
+ /// Recognizes the finished recording again as a whole. The worker stays parked.
+ func refine()->String? {
+  guard Self.idle === self else { return nil }
+  guard let text = request([],rate:0,finished:false,command:-2)?.1 else { Self.idle = nil;return nil }
+  park()
+  return text.isEmpty ? nil : text
+ }
  private var lease = UUID()
  private func read(_ count:Int) -> Data? {
   var result = Data()
@@ -139,9 +157,9 @@ private final class SpeechWorker: @unchecked Sendable {
   guard size >= 0,size <= 8*1024*1024,let bytes = read(Int(size)) else { return nil }
   return (end,String(decoding:bytes,as:UTF8.self))
  }
- func request(_ samples:[Float],rate:Int32,finished:Bool,restart:Bool=false)->(Int32,String)? {
+ func request(_ samples:[Float],rate:Int32,finished:Bool,command:Int32?=nil)->(Int32,String)? {
   guard process.isRunning,samples.count <= 1048576 else { return nil }
-  let header:[Int32] = [restart ? -1 : Int32(samples.count),rate,finished ? 1 : 0]
+  let header:[Int32] = [command ?? Int32(samples.count),rate,finished ? 1 : 0]
   do {
    try header.withUnsafeBytes { try input.fileHandleForWriting.write(contentsOf:$0) }
    if !samples.isEmpty { try samples.withUnsafeBytes { try input.fileHandleForWriting.write(contentsOf:$0) } }
@@ -154,13 +172,18 @@ protocol LiveSession:AnyObject,Sendable {
  var interrupted:Bool { get }
  func accept(_ buffer:AVAudioPCMBuffer)
  func finish() async -> [String]
+ /// After finish: a more accurate text of the whole recording, if the model can provide one.
+ func refine() async -> String?
 }
+extension LiveSession { func refine() async -> String? { nil } }
 
 /// A session owns the native stream on a single queue. The microphone tap submits
 /// owned samples, and finish is enqueued after the tap has been removed.
 final class LiveSpeechSession: LiveSession, @unchecked Sendable {
  private let queue = SpeechWorker.queue
  private var worker:SpeechWorker?
+ private weak var refiner:SpeechWorker?
+ private var refines = false
  private(set) var interrupted = false
  private var stream:UnsafeMutableRawPointer?
  private var completed:[String] = []
@@ -182,6 +205,7 @@ final class LiveSpeechSession: LiveSession, @unchecked Sendable {
     return
    }
    if model.architecture == .tinyASR {
+    self.refines = true
     self.worker = SpeechWorker.acquire("fnota-tinyasr",options:["live",insertion.rawValue],paths:[folder.path])
     if self.worker != nil { continuation.yield(()); continuation.finish() }
     else { continuation.finish(throwing:AppFailure.message("Could not load the live dictation model")) }
@@ -247,10 +271,19 @@ final class LiveSpeechSession: LiveSession, @unchecked Sendable {
      self.decode([Float](repeating:0,count:self.padsOnFinish ? Int(rate) : 0),rate:rate,finished:true)
     }
     if let stream = self.stream { UMDestroyLiveSpeech(stream); self.stream = nil }
-    if self.sampleRate != nil && !self.interrupted { self.worker?.park() }
+    if self.sampleRate != nil && !self.interrupted {
+     self.worker?.park()
+     if self.refines { self.refiner = self.worker }
+    }
     self.worker = nil
     continuation.resume(returning:self.completed + self.emitted)
    }
+  }
+ }
+
+ func refine() async -> String? {
+  await withCheckedContinuation { continuation in
+   queue.async { continuation.resume(returning:self.refiner?.refine()) }
   }
  }
 

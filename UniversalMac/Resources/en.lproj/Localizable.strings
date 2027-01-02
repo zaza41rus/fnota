@@ -271,3 +271,14 @@
 "A more accurate English model is available." = "A more accurate English model is available.";
 "Update" = "Update";
 "Model updated" = "Model updated";
+"Subtitles" = "Subtitles";
+"Subtitles for any sound this Mac plays" = "Subtitles for any sound this Mac plays";
+"Listening…" = "Listening…";
+"Translate subtitles into" = "Translate subtitles into";
+"Do not translate" = "Do not translate";
+"Turn them on in the fnota menu. Speech from any application is recognized and translated on this Mac." = "Turn them on in the fnota menu. Speech from any application is recognized and translated on this Mac.";
+"Download a model from English into this language above to see a translation. Without it, subtitles show the speech itself." = "Download a model from English into this language above to see a translation. Without it, subtitles show the speech itself.";
+"Subtitles use the TinyASR model. Download it in Settings → Dictation." = "Subtitles use the TinyASR model. Download it in Settings → Dictation.";
+"Could not capture the sound of this Mac" = "Could not capture the sound of this Mac";
+"Recognition stopped. Turn subtitles on again." = "Recognition stopped. Turn subtitles on again.";
+"No sound is coming through. Allow fnota to record system audio in System Settings → Privacy & Security → Screen & System Audio Recording." = "No sound is coming through. Allow fnota to record system audio in System Settings → Privacy & Security → Screen & System Audio Recording.";

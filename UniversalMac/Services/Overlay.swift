@@ -24,7 +24,7 @@ private final class WavePanel:NSPanel {
   let view = NoticeView(text:text,maxWidth:min(520,screen.visibleFrame.width-40)) { [weak self] in self?.hide() }
   let size = view.frame.size
   let frame = NSRect(x:screen.visibleFrame.midX-size.width/2,y:screen.visibleFrame.minY+28,width:size.width,height:size.height)
-  let panel = makePanel(frame:frame,view:view)
+  let panel = Self.makePanel(frame:frame,view:view)
   panel.ignoresMouseEvents = false
   panel.hasShadow = true
   notice = panel
@@ -60,7 +60,7 @@ private final class WavePanel:NSPanel {
   hideRecording()
   guard let rect = waveFrame(in:frame()) else { return }
   let wave = RecordingWaveView(frame:NSRect(origin:.zero,size:rect.size))
-  panel = makePanel(frame:rect,view:wave)
+  panel = Self.makePanel(frame:rect,view:wave)
   let timer = Timer(timeInterval:0.15,repeats:true) { [weak self] _ in
    MainActor.assumeIsolated {
     guard let self,let panel = self.panel else { return }
@@ -91,7 +91,7 @@ private final class WavePanel:NSPanel {
   return Self.placement(window:window,screen:window == nil ? screen.visibleFrame : screen.frame)
  }
 
- private func makePanel(frame:NSRect,view:NSView)->NSPanel {
+ static func makePanel(frame:NSRect,view:NSView)->NSPanel {
   let panel = WavePanel(contentRect:frame,styleMask:[.borderless,.nonactivatingPanel],
                       backing:.buffered,defer:false)
   panel.isReleasedWhenClosed = false

@@ -41,6 +41,14 @@ struct TranslationCatalogItem:Decodable,Identifiable,Sendable {
   if let first=allAvailable.first(where:{$0.from_code==sourceLanguage && $0.to_code=="en"}),let second=allAvailable.first(where:{$0.from_code=="en" && $0.to_code==targetLanguage}) { return [first,second] }
   return []
  }
+ /// Installed models that lead from one language to another, through English if needed.
+ func route(from:String,to:String)->[URL] {
+  func model(_ from:String,_ to:String)->URL? { installedModels.first { $0.from == from && $0.to == to }?.folder }
+  if from == to { return [] }
+  if let direct = model(from,to) { return [direct] }
+  if let first = model(from,"en"),let second = model("en",to) { return [first,second] }
+  return []
+ }
  func installed(_ item:TranslationCatalogItem) -> TranslationModelInfo? { installedModels.first { $0.from==item.from_code && $0.to==item.to_code && $0.version==item.package_version } }
  func downloadPlan(activate:@escaping ([URL]) async -> Void) {
   guard !busy,!plan.isEmpty else { return };let items=plan;busy=true

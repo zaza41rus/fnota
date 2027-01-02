@@ -197,9 +197,21 @@ import OSLog
  private var pid: pid_t?
  private var selectionValue:CFTypeRef?
  private var capturedText:String?
+ /// What this dictation has inserted and where, while every insertion could be read back.
+ private var dictated:(start:Int,text:String)?
+ private var dictationTracked = true
+ private func track(_ range:NSRange?,_ text:String) {
+  guard dictationTracked else { return }
+  if let range,dictated == nil { dictated = (range.location,text) }
+  else if let range,let previous = dictated,range == NSRange(location:previous.start+previous.text.utf16.count,length:0) {
+   dictated = (previous.start,previous.text+text)
+  } else { dictationTracked = false }
+ }
  func captureTarget(live:Bool = false,dictating:Bool = false) {
   directPanel = nil
   sentWithoutReadback = false
+  dictated = nil
+  dictationTracked = true
   initialFront = NSWorkspace.shared.frontmostApplication?.processIdentifier
   invalidated = false
   capturedAt = ProcessInfo.processInfo.systemUptime
@@ -464,10 +476,42 @@ import OSLog
          postPasteShortcut(pid) else { return .deferred }
   }
   pasteLog.notice("Paste menu=\(accepted,privacy:.public), readable=\(readable,privacy:.public)")
-  if readable,let before { return await confirmEdit(before:before,range:range,text:text) }
+  if readable,let before {
+   let result = await confirmEdit(before:before,range:range,text:text)
+   if result == .inserted { track(range,text) } else { dictationTracked = false }
+   return result
+  }
   sentWithoutReadback = true
   try? await Task.sleep(for:.milliseconds(240))
   return .inserted
+ }
+
+ /// Replaces this dictation's own words with a more accurate version, in one undoable paste.
+ /// Any change in the field, cursor or focus since the last insertion leaves the text alone.
+ func correctDictation(_ better:String) async -> LiveInsertion {
+  guard directPanel == nil,!sentWithoutReadback,dictationTracked,let dictated,
+        let pid,validDestination(pid),let target,let value = capturedText,let caret = selectionValue,
+        let edit = DictationCorrection.edit(value:value,caret:textRange(caret),start:dictated.start,inserted:dictated.text,better:better)
+  else { return .deferred }
+  var range = CFRange(location:edit.range.location,length:edit.range.length)
+  guard let selection = AXValueCreate(.cfRange,&range),
+        AXUIElementSetAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,selection) == .success else { return .deferred }
+  let old = Self.normalized((value as NSString).substring(with:edit.range))
+  var selected = false
+  for _ in 0..<12 where !selected {
+   var current:CFTypeRef?
+   AXUIElementCopyAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,&current)
+   selected = textRange(current) == edit.range && attributeText(kAXSelectedTextAttribute).map(Self.normalized) == old
+   if !selected { try? await Task.sleep(for:.milliseconds(25)) }
+  }
+  if selected,attributeText(kAXValueAttribute) == value {
+   refreshLiveSelection(target)
+   let result = await pasteLive(edit.text)
+   if result != .deferred { return result }
+  }
+  // Nothing was pasted: put the cursor back after the dictation.
+  if attributeText(kAXValueAttribute) == value { AXUIElementSetAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,caret) }
+  return .deferred
  }
 
  private func confirmEdit(before:String,range:NSRange?,text:String) async -> LiveInsertion {

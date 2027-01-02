@@ -4,6 +4,18 @@ import AVFoundation
 
 private struct Word:Decodable { let text:String;let join:Bool? }
 
+private func append(_ words:[Word],to text:inout String) {
+ for word in words {
+  if !text.isEmpty,word.join != true,text.last?.isNewline != true { text += " " }
+  text += word.text
+ }
+}
+/// The library marks an unfinished last sentence with dots nobody dictated.
+private func finishedText(_ text:String)->String {
+ let text = text.trimmingCharacters(in:.whitespacesAndNewlines)
+ return text.hasSuffix("...") ? String(text.dropLast(3)) : text
+}
+
 /// Model files stay compressed on disk, exactly as published and verified.
 private func unpack(_ url:URL) throws -> [UInt8] {
  guard let file = gzopen(url.path,"rb") else { throw AppFailure.message("Dictation model not installed or its disk is disconnected") }
@@ -128,7 +140,7 @@ private struct LiveWord:Decodable {
  var middle:Double { (start+end)/2 }
  var letters:String { text.lowercased().replacingOccurrences(of:"ё",with:"е").filter { $0.isLetter || $0.isNumber } }
 }
-private struct LiveEvent:Decodable { let type:String;let words:[LiveWord]?;let open:[LiveWord]? }
+private struct LiveEvent:Decodable { let type:String;let words:[LiveWord]?;let open:[LiveWord]?;let tail:[LiveWord]? }
 
 /// Speaks the protocol of fnota-speech-worker. Every reply holds only words that will not change,
 /// because the app cannot edit text it has already inserted.
@@ -146,7 +158,8 @@ private final class LiveDictation {
  private var emitted:[LiveWord] = []
  private var previous:[LiveWord]?
 
- init(_ folder:URL,byWords:Bool) throws {
+ init(_ folder:URL,byWords:Bool,captions:Bool = false) throws {
+  self.captions = captions
   self.folder = folder
   vad = try unpack(folder.appendingPathComponent("silero_vad.onnx.gz"))
   detector = try LanguageDetector(folder,vad:vad)
@@ -174,6 +187,13 @@ private final class LiveDictation {
   emittedUntil = -1
   emitted = []
   previous = nil
+  recording = []
+  tooLong = false
+  language = ""
+  openWords = []
+  recent = []
+  sinceCheck = 0
+  otherLanguage = ""
  }
 
  private func resample(_ samples:[Float],rate:Double,finished:Bool)->[Float]? {
@@ -204,6 +224,18 @@ private final class LiveDictation {
   }
  }
 
+ /// The whole recording, kept for a second pass. Empty once it is too long for a quick one.
+ private var recording:[Float] = []
+ private var recordingLimit:Int { captions ? 0 : 16000*60*5 }
+ private var tooLong = false
+ private var language = ""
+ private var openWords:[String] = []
+ // Captions run for hours, so they also notice when the language changes.
+ private let captions:Bool
+ private var recent:[Float] = []
+ private var sinceCheck = 0
+ private var otherLanguage = ""
+
  /// Waits for one second of speech, or up to 2.5 when the language is unclear.
  private func chooseLanguage(finished:Bool)->String? {
   if finished { return detector.detect(waiting)?.code ?? LanguageDetector.fallback }
@@ -229,6 +261,7 @@ private final class LiveDictation {
    result = words.filter { $0.middle > emittedUntil }
    emittedUntil = max(emittedUntil,last.end)
    previous = nil
+   openWords = []
   } else if byWords,event.type == "partial",let open = event.open,!open.isEmpty {
    // A word is settled once three more follow it and two passes in a row agree on it.
    if let previous {
@@ -239,6 +272,9 @@ private final class LiveDictation {
     }
    }
    previous = open
+  }
+  if event.type == "partial" {
+   openWords = ((event.open ?? []).filter { $0.middle > emittedUntil }+(event.tail ?? [])).map(\.text)
   }
   // A new pass can move a word slightly later, so it looks new although it is already out.
   if let last = emitted.last {
@@ -253,23 +289,84 @@ private final class LiveDictation {
  }
 
  func feed(_ samples:[Float],rate:Double,finished:Bool)->String? {
+  guard let words = recognize(samples,rate:rate,finished:finished) else { return nil }
+  guard captions else { return words.joined(separator:" ") }
+  // The end of a changing phrase gets a full stop each time, which is only a guess.
+  let open = openWords.joined(separator:" ").trimmingCharacters(in:CharacterSet(charactersIn:". "))
+  let update = CaptionUpdate(words:words,open:open,language:language)
+  return (try? JSONEncoder().encode(update)).map { String(decoding:$0,as:UTF8.self) }
+ }
+
+ /// Recognizes the finished recording as a whole, which is more accurate than live words.
+ func refine()->String? {
+  guard !recording.isEmpty else { return "" }
+  let found = detector.detect(recording)
+  let code = found.flatMap { $0.confidence >= 0.6 ? $0.code : nil } ?? language
+  guard !code.isEmpty,let models = try? load(code),let job = tinyasr_file_new(models,code,0,nil,0) else { return "" }
+  defer { tinyasr_file_free(job) }
+  tinyasr_file_push(job,recording,recording.count)
+  tinyasr_file_finish(job)
+  var text = ""
+  while let json = tinyasr_file_next(job) {
+   guard let words = try? JSONDecoder().decode([Word].self,from:Data(String(cString:json).utf8)) else { return "" }
+   append(words,to:&text)
+  }
+  return finishedText(text)
+ }
+
+ /// Starts again in another language after two checks in a row are sure of it.
+ private func languageChanged(_ audio:[Float])->Bool {
+  recent = Array((recent+audio).suffix(16000*6))
+  sinceCheck += audio.count
+  guard sinceCheck >= 24000,recent.count >= 16000*4 else { return false }
+  sinceCheck = 0
+  guard detector.speech(recent) >= 16000*2,let found = detector.detect(recent),
+        found.code != language,found.confidence >= 0.8 else { otherLanguage = "";return false }
+  if otherLanguage != found.code { otherLanguage = found.code;return false }
+  return true
+ }
+
+ /// The library marks an unfinished last sentence with dots nobody dictated.
+ private func trimmed(_ words:[String])->[String] {
+  guard let last = words.last,last.hasSuffix("...") else { return words }
+  return words.dropLast()+[String(last.dropLast(3))]
+ }
+
+ private func recognize(_ samples:[Float],rate:Double,finished:Bool)->[String]? {
   guard var audio = resample(samples,rate:rate,finished:finished) else { return nil }
+  if recording.count+audio.count > recordingLimit { tooLong = true;recording = [] }
+  if !tooLong { recording += audio }
+  var words:[String] = []
+  if captions,let current = session,languageChanged(audio) {
+   words = trimmed(events(tinyasr_session_finish(current)).flatMap(newWords))
+   tinyasr_session_free(current)
+   session = nil
+   emittedUntil = -1
+   emitted = []
+   previous = nil
+   openWords = []
+   waiting = []
+   checked = 0
+   // The last seconds were heard in the wrong language.
+   audio = Array(recent.suffix(16000*5))
+   recent = []
+   otherLanguage = ""
+  }
   if session == nil {
    waiting += audio
-   guard let language = chooseLanguage(finished:finished) else { return "" }
+   guard let language = chooseLanguage(finished:finished) else { return words }
    guard let models = try? load(language) else { return nil }
    session = tinyasr_session_new(models,language,nil,0,0,nil,0)
+   self.language = language
    audio = waiting
    waiting = []
   }
   guard let session else { return nil }
-  var words = events(tinyasr_session_push(session,audio,audio.count)).flatMap(newWords)
+  words += events(tinyasr_session_push(session,audio,audio.count)).flatMap(newWords)
   if finished {
-   words += events(tinyasr_session_finish(session)).flatMap(newWords)
-   // The library marks an unfinished last sentence with dots nobody dictated.
-   if let last = words.last,last.hasSuffix("...") { words[words.count-1] = String(last.dropLast(3)) }
+   words = trimmed(words+events(tinyasr_session_finish(session)).flatMap(newWords))
   }
-  return words.filter { !$0.isEmpty }.joined(separator:" ")
+  return words.filter { !$0.isEmpty }
  }
 
  private static func reply(_ text:String)->Bool {
@@ -277,9 +374,9 @@ private final class LiveDictation {
   let header:[Int32] = [bytes.isEmpty ? 0 : 1,Int32(bytes.count)]
   return fwrite(header,8,1,stdout) == 1 && (bytes.isEmpty || fwrite(bytes,1,bytes.count,stdout) == bytes.count) && fflush(stdout) == 0
  }
- static func run(folder:URL,byWords:Bool) {
+ static func run(folder:URL,byWords:Bool,captions:Bool = false) {
   setvbuf(stdin,nil,_IONBF,0)
-  guard let live = try? LiveDictation(folder,byWords:byWords),reply("") else { return }
+  guard let live = try? LiveDictation(folder,byWords:byWords,captions:captions),reply("") else { return }
   var idle = false
   while true {
    if idle {
@@ -290,6 +387,10 @@ private final class LiveDictation {
    }
    var packet:[Int32] = [0,0,0]
    guard fread(&packet,12,1,stdin) == 1 else { return }
+   if idle,packet[0] == -2 {
+    guard let text = autoreleasepool(invoking:{ live.refine() }),reply(text) else { return }
+    continue
+   }
    if idle {
     guard packet[0] == -1 else { return }
     live.reset()
@@ -330,10 +431,7 @@ private final class LiveDictation {
   var text = ""
   func drain() throws {
    while let json = tinyasr_file_next(job) {
-    for word in try JSONDecoder().decode([Word].self,from:Data(String(cString:json).utf8)) {
-     if !text.isEmpty,word.join != true,text.last?.isNewline != true { text += " " }
-     text += word.text
-    }
+    append(try JSONDecoder().decode([Word].self,from:Data(String(cString:json).utf8)),to:&text)
     // Whitespace tells the app that a long recording is still in progress.
     try FileHandle.standardOutput.write(contentsOf:Data([32]))
    }
@@ -346,14 +444,16 @@ private final class LiveDictation {
   }
   tinyasr_file_finish(job)
   try drain()
-  text = text.trimmingCharacters(in:.whitespacesAndNewlines)
-  // The library marks an unfinished last sentence with dots nobody dictated.
-  return text.hasSuffix("...") ? String(text.dropLast(3)) : text
+  return finishedText(text)
  }
 
  static func main() {
   if CommandLine.arguments.count == 4,CommandLine.arguments[1] == "live" {
    LiveDictation.run(folder:URL(fileURLWithPath:CommandLine.arguments[3],isDirectory:true),byWords:CommandLine.arguments[2] == TinyASRInsertion.words.rawValue)
+   return
+  }
+  if CommandLine.arguments.count == 3,CommandLine.arguments[1] == "captions" {
+   LiveDictation.run(folder:URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true),byWords:true,captions:true)
    return
   }
   while let line = readLine() {

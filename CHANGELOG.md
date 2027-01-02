@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Subtitles for anything your Mac plays: turn them on in the fnota menu. TinyASR recognizes Russian, English and Ukrainian speech, and an installed translation model shows it in your language. Choose the language in Settings → Browser translation. Everything stays on your Mac; macOS asks once for access to system audio.
+- After live dictation with TinyASR, fnota listens to the whole recording once more and corrects the text it has just inserted. It changes nothing if you have already moved the cursor or edited the text.
 - TinyASR uses a separate, more accurate English model. If TinyASR is already installed it keeps working; choose **Update** next to it in Settings to download the new model (35 MB).
 - Updated the tinyasr library to 0.2.0. It is now under Apache-2.0, so the `fnota-tinyasr` program is no longer under the GPL.
 
