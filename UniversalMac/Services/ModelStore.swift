@@ -70,7 +70,13 @@ private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked S
  func installed(_ model:SpeechModel) -> Bool {
   _ = revision
   if model.isApple { return appleReady }
-  return model.files.allSatisfy { let attrs=try? FileManager.default.attributesOfItem(atPath:folder(model).appendingPathComponent($0.name).path);return (attrs?[.size] as? NSNumber)?.int64Value == $0.bytes }
+  return model.files.allSatisfy { $0.optional || present($0,of:model) }
+ }
+ /// An installed model that lacks files added to it since the download.
+ func outdated(_ model:SpeechModel) -> Bool { installed(model) && !model.files.allSatisfy { present($0,of:model) } }
+ private func present(_ file:ModelFile,of model:SpeechModel) -> Bool {
+  let attrs=try? FileManager.default.attributesOfItem(atPath:folder(model).appendingPathComponent(file.name).path)
+  return (attrs?[.size] as? NSNumber)?.int64Value == file.bytes
  }
  var installed:Bool { installed(selected) }
  func select(_ model:SpeechModel) { guard !downloading,installed(model) else { return };selectedID=model.id;status="Selected: \(model.title)" }
@@ -82,7 +88,8 @@ private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked S
  }
  func install(_ model:SpeechModel? = nil) {
   guard !downloading else { return };let model=model ?? selected
-  guard !installed(model) else { select(model);return }
+  let updating=outdated(model)
+  guard !installed(model) || updating else { select(model);return }
   if model.isApple { installApple();return }
   downloading=true;activeID=model.id;received=0;failures[model.id]=nil;status="";phase="Connecting…"
   let destination=folder(model)
@@ -94,7 +101,12 @@ private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked S
     var finished:Int64=0
     for file in model.files {
      try Task.checkCancellation()
-     let tmp=try await fetch(file,after:finished)
+     let tmp:URL
+     // An update downloads only what is missing.
+     if updating,present(file,of:model) {
+      tmp=stage.appendingPathComponent(".copy-"+file.name)
+      try FileManager.default.copyItem(at:destination.appendingPathComponent(file.name),to:tmp)
+     } else { tmp=try await fetch(file,after:finished) }
      defer { try? FileManager.default.removeItem(at:tmp) }
      phase="Checking SHA-256…"
      let digest=try await Task.detached { try Self.hash(tmp) }.value
@@ -105,7 +117,8 @@ private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked S
     }
     if FileManager.default.fileExists(atPath:destination.path) { try FileManager.default.removeItem(at:destination) }
     try FileManager.default.moveItem(at:stage,to:destination)
-    selectedID=model.id;status="Model installed, verified and selected"
+    if updating { status="Model updated" }
+    else { selectedID=model.id;status="Model installed, verified and selected" }
    } catch {
     if error is CancellationError || (error as? URLError)?.code == .cancelled { status="Download cancelled" }
     else { failures[model.id]=error.localizedDescription }
@@ -154,7 +167,7 @@ private final class DownloadMonitor:NSObject,URLSessionTaskDelegate,@unchecked S
   task=Task {
    defer { downloading=false }
    do {
-    for file in model.files {
+    for file in model.files where !file.optional || present(file,of:model) {
      let path=url.appendingPathComponent(file.name)
      let digest=try await Task.detached { try Self.hash(path) }.value
      guard digest==file.sha256 else { throw AppFailure.message("Damaged file: \(file.name)") }

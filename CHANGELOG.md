@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- TinyASR uses a separate, more accurate English model. If TinyASR is already installed it keeps working; choose **Update** next to it in Settings to download the new model (35 MB).
+- Updated the tinyasr library to 0.2.0. It is now under Apache-2.0, so the `fnota-tinyasr` program is no longer under the GPL.
+
 ## fnota 0.1.7
 
 - Added Apple Dictation, the on-device recognition built into macOS. Words appear as you speak. It recognizes one language at a time; choose it next to the model.

@@ -27,6 +27,12 @@ struct SpeechSettingsView:View {
        }.font(.callout)
        if model.architecture == .tinyASR { TinyASRInsertionPicker(models:state.models).disabled(busy) }
        if model.isApple { AppleLanguagePicker(models:state.models).disabled(busy) }
+       if state.models.outdated(model),state.models.activeID != model.id {
+        HStack(spacing:8) {
+         Text("A more accurate English model is available.").foregroundStyle(.secondary)
+         Button("Update") { state.models.install(model) }.controlSize(.small).disabled(busy)
+        }.font(.callout)
+       }
        SpeechDownloadStatus(models:state.models,model:model)
       }.frame(maxWidth:.infinity,alignment:.leading)
       Group {

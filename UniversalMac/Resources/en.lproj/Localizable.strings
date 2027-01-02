@@ -268,3 +268,6 @@
 "Dictation language" = "Dictation language";
 "macOS did not install this language" = "macOS did not install this language";
 "Turn on Dictation for this language in System Settings → Keyboard, then try again." = "Turn on Dictation for this language in System Settings → Keyboard, then try again.";
+"A more accurate English model is available." = "A more accurate English model is available.";
+"Update" = "Update";
+"Model updated" = "Model updated";

@@ -1,9 +1,9 @@
 #!/bin/bash
-# Builds the separate GPL-3.0-or-later dictation helper from a pinned tinyasr revision.
+# Builds the separate dictation helper from a pinned tinyasr revision.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 output="$1"
-revision=39021c5372df3d311c9968583c60331e03ab097b
+revision=1aeee83863b9fd795a8b994965d379735dfdab67
 source=Vendor/tinyasr
 command -v cargo >/dev/null || { echo "Install Rust to build tinyasr: https://rustup.rs" >&2; exit 1; }
 if [[ ! -d "$source/.git" ]]; then

@@ -401,3 +401,6 @@
 "Dictation language" = "Язык диктовки";
 "macOS did not install this language" = "macOS не установила этот язык";
 "Turn on Dictation for this language in System Settings → Keyboard, then try again." = "Включите диктовку для этого языка в «Системные настройки → Клавиатура» и попробуйте снова.";
+"A more accurate English model is available." = "Доступна более точная модель для английского.";
+"Update" = "Обновить";
+"Model updated" = "Модель обновлена";

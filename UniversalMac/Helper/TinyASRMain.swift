@@ -1,7 +1,6 @@
 import AVFoundation
 
-// fnota-tinyasr links the GPL-3.0-or-later tinyasr library, so this program as a whole
-// is distributed under those terms. The app only exchanges JSON lines with it.
+// fnota-tinyasr links the tinyasr library (Apache-2.0). The app only exchanges JSON lines with it.
 
 private struct Word:Decodable { let text:String;let join:Bool? }
 
@@ -80,9 +79,15 @@ private var threads:UInt32 {
  return sysctlbyname("hw.perflevel0.physicalcpu",&count,&size,nil,0) == 0 && count > 0 ? UInt32(count) : 1
 }
 
-private func loadModels(_ folder:URL,vad:[UInt8]) throws -> OpaquePointer {
+/// A language with a model of its own has it in a file named after it; the rest share one.
+private func modelName(_ language:String,in folder:URL)->String {
+ let own = language+".tzf.gz"
+ return FileManager.default.fileExists(atPath:folder.appendingPathComponent(own).path) ? own : "model.tzf.gz"
+}
+
+private func loadModels(_ folder:URL,_ name:String,vad:[UInt8]) throws -> OpaquePointer {
  var problem = [CChar](repeating:0,count:512)
- let weights = try unpack(folder.appendingPathComponent("model.tzf.gz"))
+ let weights = try unpack(folder.appendingPathComponent(name))
  guard let models = tinyasr_load(weights,weights.count,vad,vad.count,&problem,problem.count) else {
   throw AppFailure.message("Could not load the speech model; check compatibility and model files")
  }
@@ -128,7 +133,9 @@ private struct LiveEvent:Decodable { let type:String;let words:[LiveWord]?;let o
 /// Speaks the protocol of fnota-speech-worker. Every reply holds only words that will not change,
 /// because the app cannot edit text it has already inserted.
 private final class LiveDictation {
- private let models:OpaquePointer
+ private let folder:URL
+ private let vad:[UInt8]
+ private var loaded:[String:OpaquePointer] = [:]
  private let detector:LanguageDetector
  private let byWords:Bool
  private var session:OpaquePointer?
@@ -140,14 +147,23 @@ private final class LiveDictation {
  private var previous:[LiveWord]?
 
  init(_ folder:URL,byWords:Bool) throws {
-  let vad = try unpack(folder.appendingPathComponent("silero_vad.onnx.gz"))
-  models = try loadModels(folder,vad:vad)
+  self.folder = folder
+  vad = try unpack(folder.appendingPathComponent("silero_vad.onnx.gz"))
   detector = try LanguageDetector(folder,vad:vad)
   self.byWords = byWords
+  // The likely language is ready before speech; another one loads once it is heard.
+  _ = try load(LanguageDetector.fallback)
+ }
+ private func load(_ language:String) throws -> OpaquePointer {
+  let name = modelName(language,in:folder)
+  if let models = loaded[name] { return models }
+  let models = try loadModels(folder,name,vad:vad)
+  loaded[name] = models
+  return models
  }
  deinit {
   reset()
-  tinyasr_free(models)
+  loaded.values.forEach(tinyasr_free)
  }
  func reset() {
   if let session { tinyasr_session_free(session) }
@@ -241,6 +257,7 @@ private final class LiveDictation {
   if session == nil {
    waiting += audio
    guard let language = chooseLanguage(finished:finished) else { return "" }
+   guard let models = try? load(language) else { return nil }
    session = tinyasr_session_new(models,language,nil,0,0,nil,0)
    audio = waiting
    waiting = []
@@ -294,18 +311,17 @@ private final class LiveDictation {
  private static func transcribe(_ url:URL,folder:URL) throws -> String {
   let recording = try Recording(url)
   let vad = try unpack(folder.appendingPathComponent("silero_vad.onnx.gz"))
-  let models = try loadModels(folder,vad:vad)
+  // The first minute is enough to tell the language.
+  var start:[Float] = []
+  while start.count < 16000*60,let part = try recording.next() { start += part }
+  let language = try LanguageDetector(folder,vad:vad).detect(start)?.code ?? LanguageDetector.fallback
+  let models = try loadModels(folder,modelName(language,in:folder),vad:vad)
   defer { tinyasr_free(models) }
   var problem = [CChar](repeating:0,count:512)
   let paragraphs = try unpack(folder.appendingPathComponent("tinypar.tpar.gz"))
   guard tinyasr_set_para(models,paragraphs,paragraphs.count,&problem,problem.count) == 1 else {
    throw AppFailure.message("Could not load the speech model; check compatibility and model files")
   }
-
-  // The first minute is enough to tell the language.
-  var start:[Float] = []
-  while start.count < 16000*60,let part = try recording.next() { start += part }
-  let language = try LanguageDetector(folder,vad:vad).detect(start)?.code ?? LanguageDetector.fallback
   guard let job = tinyasr_file_new(models,language,0,&problem,problem.count) else {
    throw AppFailure.message("Could not load the speech model; check compatibility and model files")
   }
@@ -330,7 +346,9 @@ private final class LiveDictation {
   }
   tinyasr_file_finish(job)
   try drain()
-  return text.trimmingCharacters(in:.whitespacesAndNewlines)
+  text = text.trimmingCharacters(in:.whitespacesAndNewlines)
+  // The library marks an unfinished last sentence with dots nobody dictated.
+  return text.hasSuffix("...") ? String(text.dropLast(3)) : text
  }
 
  static func main() {

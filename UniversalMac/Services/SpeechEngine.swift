@@ -177,7 +177,7 @@ final class LiveSpeechSession: LiveSession, @unchecked Sendable {
   let (ready,continuation) = AsyncThrowingStream<Void,Error>.makeStream()
   queue.async {
    guard model.dictationMode == .live || (model.architecture == .tinyASR && insertion != .afterRecording),
-         model.files.allSatisfy({ FileManager.default.isReadableFile(atPath:folder.appendingPathComponent($0.name).path) }) else {
+         model.files.allSatisfy({ $0.optional || FileManager.default.isReadableFile(atPath:folder.appendingPathComponent($0.name).path) }) else {
     continuation.finish(throwing:AppFailure.message("Could not load the live dictation model"))
     return
    }

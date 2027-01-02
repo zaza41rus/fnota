@@ -400,3 +400,6 @@
 "Dictation language" = "Idioma de dictado";
 "macOS did not install this language" = "macOS no instaló este idioma";
 "Turn on Dictation for this language in System Settings → Keyboard, then try again." = "Activa Dictado para este idioma en Ajustes del Sistema → Teclado e inténtalo de nuevo.";
+"A more accurate English model is available." = "Hay un modelo de inglés más preciso.";
+"Update" = "Actualizar";
+"Model updated" = "Modelo actualizado";

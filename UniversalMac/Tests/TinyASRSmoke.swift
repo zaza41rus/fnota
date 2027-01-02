@@ -34,6 +34,22 @@ private final class UpdateLog:@unchecked Sendable {
   print("Download progress steps:",steps.count)
   precondition(!steps.subtracting(fileEnds).isEmpty,"no progress inside a file: \(steps)")
   precondition(store.installed(.tinyASR) && store.selectedID == SpeechModel.tinyASR.id,"\(store.failures) \(store.status)")
+  // A copy from before the English model keeps working, and an update adds only that file.
+  precondition(!store.outdated(.tinyASR))
+  let englishModel = store.folder(.tinyASR).appendingPathComponent("en.tzf.gz")
+  try FileManager.default.removeItem(at:englishModel)
+  store.revision += 1
+  precondition(store.installed(.tinyASR) && store.outdated(.tinyASR),"old copy must stay usable")
+  let shared = try await recognize("The weather is nice today. We are going to the park after lunch.",voice:"Samantha",name:"shared").lowercased()
+  precondition(shared.contains("weather") && shared.contains("park"),shared)
+  store.selectedID = SpeechModel.gigaAM.id
+  store.install(.tinyASR);await store.task?.value
+  precondition(!store.outdated(.tinyASR) && store.selectedID == SpeechModel.gigaAM.id,"\(store.failures) \(store.status)")
+  let digest = try ModelStore.hash(englishModel)
+  precondition(digest == SpeechModel.tinyASR.files.first { $0.optional }!.sha256)
+  let names = try FileManager.default.contentsOfDirectory(atPath:store.folder(.tinyASR).path)
+  precondition(Set(names) == Set(SpeechModel.tinyASR.files.map(\.name)),"\(names)")
+  store.selectedID = SpeechModel.tinyASR.id
   precondition(store.dictationMode(.tinyASR) == .live && store.dictationMode(.gigaAM) == .afterRecording && store.dictationMode(.gigaAMV4RNNT) == .live)
   precondition(SpeechModel.tinyASR.dictationMode == .afterRecording)
   precondition(InferenceProcess.Kind.recognizing(store.folder(.tinyASR)) == .tinyASR && InferenceProcess.Kind.recognizing(store.folder(.gigaAM)) == .batch)
@@ -65,10 +81,11 @@ private final class UpdateLog:@unchecked Sendable {
   precondition(count == 12,"\(count) of 12: \(long)")
 
   // Live: the same recording at the speed of speech, as the microphone delivers it.
-  let spoken = try AVAudioFile(forReading:root.appendingPathComponent("live.aiff"))
-  let whole = AVAudioPCMBuffer(pcmFormat:spoken.processingFormat,frameCapacity:AVAudioFrameCount(spoken.length))!
-  try spoken.read(into:whole)
-  for insertion in [TinyASRInsertion.sentences,.words,.words] {
+  let russianWords = ["погода","ужин","завтра"],englishWords = ["weather","park"]
+  for (name,insertion,expected) in [("live",TinyASRInsertion.sentences,russianWords),("live",.words,russianWords),("english",.words,englishWords),("live",.words,russianWords)] {
+   let spoken = try AVAudioFile(forReading:root.appendingPathComponent(name+".aiff"))
+   let whole = AVAudioPCMBuffer(pcmFormat:spoken.processingFormat,frameCapacity:AVAudioFrameCount(spoken.length))!
+   try spoken.read(into:whole)
    let began = ContinuousClock.now
    let log = UpdateLog()
    let live = LiveSpeechSession { words in log.add(words,at:began.duration(to:.now)) }
@@ -90,12 +107,12 @@ private final class UpdateLog:@unchecked Sendable {
    let released = ContinuousClock.now
    let words = await live.finish()
    let text = words.joined(separator:" ").lowercased()
-   print("live",insertion.rawValue,"loaded in",loaded,"finished in",released.duration(to:.now),"→",words.joined(separator:" "))
+   print("live",name,insertion.rawValue,"loaded in",loaded,"finished in",released.duration(to:.now),"→",words.joined(separator:" "))
    for (at,count) in log.entries { print("  \(at): \(count) words") }
-   precondition(!live.interrupted && text.contains("погода") && text.components(separatedBy:"ужин").count == 2 && text.contains("завтра"),text)
+   precondition(!live.interrupted && expected.allSatisfy { text.components(separatedBy:$0).count == 2 },text)
    let plain = words.map { $0.lowercased().filter(\.isLetter) }
    precondition(!zip(plain,plain.dropFirst()).contains { $0 == $1 },"repeated word: \(text)")
-   precondition(log.entries.count >= (insertion == .words ? 4 : 1),"not live: \(log.entries)")
+   precondition(log.entries.count >= (insertion == .words && name == "live" ? 4 : 1),"not live: \(log.entries)")
   }
 
   let silence = root.appendingPathComponent("silence.caf")
